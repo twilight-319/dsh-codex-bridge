@@ -26,6 +26,7 @@
     "index.js",
     "client.js",
     "lib/*.js",
+    "lib/task-card.html",
     "bin/*.mjs",
     "cordis.patch.yml",
     "icon.svg",

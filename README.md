@@ -2,16 +2,12 @@
 
 [双向协作产品规划](docs/PRODUCT_PLAN.md)说明如何在 Codex 中交办给 DSH、在 DSH 中按需咨询 Codex，以及下一版的开发顺序和验收方法。
 
-当前源码候选为 **2.0.0-rc.6 / Codex 插件 0.9.0**。Codex 默认交给 DSH 后台实现，在原对话返回任务编号。DSH 原生回合可以就一个关键决定咨询 Codex，咨询原因、用量和建议保留在记录中。真实账户的额度、质量和交付速度仍待对照验收。
+当前源码候选为 **DSH 桥 2.0.0-rc.6 / Codex 插件 0.11.0**。新会话先调用 `dsh_status`，确认 `mcp.version=0.11.0`、`mcp.toolProfile=core`、`mcp.defaultDelivery=background` 及 `reachable=true`。[交办与交付机制](docs/EFFICIENT_EXECUTION.md)
 
-- **从 Codex 交办给 DSH。** 可以说“交给 DSH，后台执行”。在 **DSH → Codex → 任务 → 按编号打开** 粘贴回执中的任务编号。要在原对话接结果，可以说“交给 DSH，等它做完再告诉我”。
+- **从 Codex 交办给 DSH。** 默认 `delivery=background` 并立即返回编号。支持 MCP Apps 的客户端自动显示任务卡，也可凭编号在 **DSH → Codex → 任务 → 按编号打开** 查看。需要在同一次调用等候结果时传 `delivery=wait`。
 - **从 DSH 咨询 Codex。** 普通任务由 DSH 自行实现，复杂任务可在开工前询问方案，也可以在遇到阻塞时问一次。主动咨询时在新消息的第一行写 `@codex`，下一行说明问题。工作台也有可由用户直接提交的 **专家咨询**。
 
 上一轮 RC 的实现见[等待与质量修复](docs/OBSERVATION_QUALITY.md)和[大任务协作调度](docs/WORKFLOW_SCHEDULING.md)。
-
-本地开发候选 **2.0.0-rc.3 / Codex 包装 0.6.0**：新增 direct/planned/reviewed 执行模式、完成/待处理长等待、默认精简 MCP 结果、DSH 事件用量和阶段耗时。说明与限制见[减少协调开销](docs/EFFICIENT_EXECUTION.md)。尚未发布、安装或完成真实额度对照验收；以下 rc.2 / 0.5.0 内容保留原发布背景，不能作为新候选已上线的证明。
-
-工程收尾候选 **2.0.0-rc.2**，发布仍为 **NO-GO，等待固定 RC 的真机复验**。新增任务工作台、只读 doctor、旧记录导入、备份恢复与发布证据检查。左侧 Codex → **任务** 即可进入。
 
 复验或安装时固定完整 40 位提交 SHA。升级前使用 maintenance begin 排空在途任务，并按发布验收文档备份。原收尾开发记录见 [`feat/task-core-beta1` / PR #1](https://github.com/twilight-319/dsh-codex-bridge/pull/1)。
 
@@ -21,13 +17,13 @@
 
 ## 2.0 核心能力与兼容接口
 
-Beta 1 候选实现，保留 1.x 三个 MCP 工具。新增持久化任务接口、幂等、取消与对账、验证证据，以及显式驱动的执行 → 验证 → Codex 审查流程。Windows DSH 真机联调仍是发布门槛，不能用离线测试代替。
+默认 `core` 配置公开七个核心工具。支持 MCP Apps 时，还公开 `dsh_task_panel`。用 `--tool-profile full` 或 `DSH_BRIDGE_TOOL_PROFILE=full` 公开工作流、维护和兼容工具，CLI 优先于环境变量。已知工具名的客户端仍可直接调用这些工具。
 
 ## 合并保留的任务调优与长任务能力
 
 新增任务调优首版：授权1～2模型池、Codex分项模型/档位/预算选择、只读preview、提交冻结与四层审计、项目隔离历史预算建议。异步submit现支持reasoningEffort（含授权max）、provider/model及tuning；模型/档位冷启动使用明确用户标签，不假称已历史学习。参见[任务调优规格与用法](docs/TASK_TUNING.md)。
 
-复杂任务用异步 submit，后台预算默认 30 分钟，可配上限 2 小时。需要在对话内交付时用 observe，观察断线后后台仍可继续。维护模式暂停接纳新任务，已有工作继续排空。[长任务与安全维护](docs/LONG_TASKS.md)
+复杂任务用 `dsh_task_submit` 交办，后台预算默认 30 分钟，可配上限 2 小时。`delivery=wait` 的等待窗口独立于执行预算，客户端断线后后台仍可继续。维护模式暂停接纳新任务，已有工作继续排空。[长任务与安全维护](docs/LONG_TASKS.md)
 
 旧 2.0.0-beta.1.2 修复说明：
 
@@ -38,7 +34,8 @@ Beta 1 候选实现，保留 1.x 三个 MCP 工具。新增持久化任务接口
 ## 任务接口
 
 - `dsh_task_submit`：`goal`、`idempotencyKey` 必填；可传 `cwd`、`plan`、`acceptance`、`verificationProfile`、`review`、`timeoutMs`。
-- Codex MCP 的 `dsh_task_submit` 和 `dsh_task_orchestrate` 支持 `delivery=background|conversation`。该偏好只影响摘要回执，使用同一提交参数和幂等键可找回任务。后台回执提供 `handoff.workbench`，同对话模式通过 `handoff.next` 指示观察或交付现有结果。
+- `dsh_task_submit` 和 `dsh_task_orchestrate` 支持 `delivery=background` 和 `delivery=wait`。默认后台交办。自定义 MCP 启动时可用 `--default-delivery wait` 修改默认值。
+- 视觉任务可用 `qualityProfile=visual`。选填的结构化 `visualBrief` 会拼入 DSH 的 `plan`，已有制作计划也可直接使用。
 - `dsh_task_get / list / events`：查询快照、分页列表、增量事件。`events` 使用全局 seq 游标。
 - `dsh_task_answer`：传 `taskId`、`runId`、当前 `requestId` 和 `answers`，继续同一个 Run。
 - `dsh_task_cancel`：取消明确的任务，已请求与确认停止分别记录。旧 `dsh_execute` 的 MCP 取消通知也会转发。
@@ -140,7 +137,7 @@ codex plugin add dsh-bridge@dsh-bridge
 codex plugin list
 ```
 
-然后完全退出并重新打开 Codex App，先只调用 `dsh_status`。本轮双端候选为 Codex 插件 0.9.0 和 DSH 桥 rc.6。旧 `dsh-bridge@personal` 应确认后单独移除，避免重复服务器。[双端安装、升级与排错](docs/CODEX_INSTALL.md)
+然后完全退出并重新打开 Codex App，先调用 `dsh_status` 核对实际连接的版本、工具配置和默认交付模式。旧 `dsh-bridge@personal` 应确认后单独移除，避免重复服务器。[双端安装、升级与排错](docs/CODEX_INSTALL.md)
 
 如果不用插件市场，也可手工在 Codex 的 MCP 设置中添加一个 stdio 服务器（此方式不自动提供技能，不要与上述插件同时注册同名服务器）：
 
@@ -229,6 +226,12 @@ npm pack --ignore-scripts --dry-run
 离线测试覆盖事件游标、互斥、连续提问、防旧答案、超时/卸载竞态、模型政策、端点鉴权与发现、只读工作台和模型设置。无需下载依赖或调用模型。GitHub Actions 在 Windows 的 Node 22/24 运行这些测试；CI绿灯不等于其他操作系统已做真实验收。
 
 真实联调已验证会话新建/复用/并发、受控文件写入与命令读回、连续两问、迟到答案拒绝和超时。当前缺少可信像素截图，因此不宣称亮暗主题及窄屏视觉验收全部通过。
+
+## 历史候选记录
+
+**2.0.0-rc.3 / Codex 包装 0.6.0** 新增 direct/planned/reviewed 执行模式、完成与待处理长等待、默认精简 MCP 结果、DSH 事件用量和阶段耗时。当时仍待发布、安装和真实额度对照验收。[减少协调开销](docs/EFFICIENT_EXECUTION.md)
+
+**2.0.0-rc.2 / Codex 包装 0.5.0** 新增任务工作台、只读 doctor、旧记录导入、备份恢复与发布证据检查。该候选当时的发布结论为 **NO-GO**，等待固定 RC 的真机复验。
 
 ## 1.0.1
 

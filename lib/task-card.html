@@ -1,0 +1,1678 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSH 任务</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+    --bg-card: Canvas;
+    --bg-subtle: Canvas;
+    --bg-input: Field;
+    --text-main: CanvasText;
+    --text-muted: GrayText;
+    --border-base: GrayText;
+    --border-soft: GrayText;
+    --focus-ring: Highlight;
+
+    --btn-bg: ButtonFace;
+    --btn-text: ButtonText;
+    --btn-border: GrayText;
+    --btn-primary-bg: Highlight;
+    --btn-primary-text: HighlightText;
+    --btn-danger-bg: ButtonFace;
+    --btn-danger-text: ButtonText;
+    --btn-danger-border: GrayText;
+
+    --tone-info-bg: Canvas;
+    --tone-info-text: CanvasText;
+    --tone-info-border: GrayText;
+    --tone-success-bg: Canvas;
+    --tone-success-text: CanvasText;
+    --tone-success-border: GrayText;
+    --tone-warning-bg: Canvas;
+    --tone-warning-text: CanvasText;
+    --tone-warning-border: GrayText;
+    --tone-error-bg: Canvas;
+    --tone-error-text: CanvasText;
+    --tone-error-border: GrayText;
+    --tone-neutral-bg: Canvas;
+    --tone-neutral-text: CanvasText;
+    --tone-neutral-border: GrayText;
+  }
+
+  @supports (color: light-dark(black, white)) {
+    :root {
+      --bg-card: light-dark(#ffffff, #181b20);
+      --bg-subtle: light-dark(#f6f8fa, #21262e);
+      --bg-input: light-dark(#ffffff, #14171c);
+      --text-main: light-dark(#1f2328, #e6edf3);
+      --text-muted: light-dark(#57606a, #9aa4b2);
+      --border-base: light-dark(#d0d7de, #363d47);
+      --border-soft: light-dark(#e4e8ee, #2b313a);
+      --focus-ring: light-dark(#0969da, #79b8ff);
+
+      --btn-bg: light-dark(#f6f8fa, #262c35);
+      --btn-text: light-dark(#1f2328, #e6edf3);
+      --btn-border: light-dark(#c7cfd8, #444c58);
+      --btn-primary-bg: light-dark(#0958b8, #79b8ff);
+      --btn-primary-text: light-dark(#ffffff, #0c1117);
+      --btn-danger-bg: light-dark(#b42318, #ff8e8e);
+      --btn-danger-text: light-dark(#ffffff, #1c0808);
+      --btn-danger-border: light-dark(#912018, #ff8e8e);
+
+      --tone-info-bg: light-dark(#eaf3ff, #13263d);
+      --tone-info-text: light-dark(#0952a5, #8cc4ff);
+      --tone-info-border: light-dark(#a6ccf8, #28517d);
+
+      --tone-success-bg: light-dark(#eaf7ee, #132c1d);
+      --tone-success-text: light-dark(#116329, #7ee787);
+      --tone-success-border: light-dark(#9ad4ab, #28643d);
+
+      --tone-warning-bg: light-dark(#fef6e4, #33250c);
+      --tone-warning-text: light-dark(#854d0e, #f4c867);
+      --tone-warning-border: light-dark(#ecc97c, #6b4f18);
+
+      --tone-error-bg: light-dark(#fdeeee, #3a1618);
+      --tone-error-text: light-dark(#a61b1b, #ff9494);
+      --tone-error-border: light-dark(#f2a8a8, #7a2c31);
+
+      --tone-neutral-bg: light-dark(#f0f2f5, #262b33);
+      --tone-neutral-text: light-dark(#3d444d, #c9d1d9);
+      --tone-neutral-border: light-dark(#d0d7de, #414854);
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; color: var(--text-main); }
+  [hidden] { display: none !important; }
+
+  main {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    background: var(--bg-card);
+    border: 1px solid var(--border-base);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  button {
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.25;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
+    white-space: nowrap;
+  }
+  button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+    border-color: transparent;
+  }
+  .btn-danger {
+    background: var(--btn-danger-bg);
+    color: var(--btn-danger-text);
+    border-color: var(--btn-danger-border);
+  }
+  .btn-danger-soft {
+    background: var(--tone-error-bg);
+    color: var(--tone-error-text);
+    border-color: var(--tone-error-border);
+  }
+  .btn-ghost {
+    padding: 3px 7px;
+    font-size: 12px;
+    background: transparent;
+    border-color: var(--border-soft);
+    color: var(--text-muted);
+  }
+
+  /* Header */
+  .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .title-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .card-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin: 0;
+  }
+  .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .cancel-confirm {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    border-radius: 7px;
+    background: var(--tone-error-bg);
+    border: 1px solid var(--tone-error-border);
+  }
+  .cancel-confirm-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--tone-error-text);
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.35;
+    border: 1px solid var(--tone-neutral-border);
+    background: var(--tone-neutral-bg);
+    color: var(--tone-neutral-text);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: 0 0 auto;
+  }
+  .tone-info {
+    background: var(--tone-info-bg);
+    color: var(--tone-info-text);
+    border-color: var(--tone-info-border);
+  }
+  .tone-success {
+    background: var(--tone-success-bg);
+    color: var(--tone-success-text);
+    border-color: var(--tone-success-border);
+  }
+  .tone-warning {
+    background: var(--tone-warning-bg);
+    color: var(--tone-warning-text);
+    border-color: var(--tone-warning-border);
+  }
+  .tone-error {
+    background: var(--tone-error-bg);
+    color: var(--tone-error-text);
+    border-color: var(--tone-error-border);
+  }
+  .tone-neutral {
+    background: var(--tone-neutral-bg);
+    color: var(--tone-neutral-text);
+    border-color: var(--tone-neutral-border);
+  }
+
+  /* Meta row */
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .task-id-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    overflow-wrap: anywhere;
+  }
+  .task-id-code {
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-soft);
+    color: var(--text-main);
+    user-select: all;
+  }
+  .meta-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    line-height: 1.3;
+    border: 1px solid var(--border-soft);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+  .chip.tone-success {
+    background: var(--tone-success-bg);
+    color: var(--tone-success-text);
+    border-color: var(--tone-success-border);
+  }
+  .chip.tone-error {
+    background: var(--tone-error-bg);
+    color: var(--tone-error-text);
+    border-color: var(--tone-error-border);
+  }
+  .chip.tone-warning {
+    background: var(--tone-warning-bg);
+    color: var(--tone-warning-text);
+    border-color: var(--tone-warning-border);
+  }
+
+  /* Banners & Callouts */
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-base);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .banner-body {
+    flex: 1 1 180px;
+    min-width: 0;
+    margin: 0;
+  }
+  .banner-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+
+  /* Question Form */
+  .question-panel {
+    border: 1px solid var(--tone-warning-border);
+    background: var(--bg-subtle);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .question-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+  }
+  .question-panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tone-warning-text);
+  }
+  .question-panel-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .question-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+  }
+  .question-fieldset {
+    border: 1px solid var(--border-soft);
+    background: var(--bg-card);
+    border-radius: 7px;
+    padding: 8px 10px;
+    margin: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .question-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-main);
+    overflow-wrap: anywhere;
+  }
+  .question-tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--tone-info-bg);
+    color: var(--tone-info-text);
+    border: 1px solid var(--tone-info-border);
+  }
+  .question-mode {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .question-options {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .option-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border-soft);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .option-row input {
+    margin: 3px 0 0;
+    flex: 0 0 auto;
+    cursor: pointer;
+  }
+  .option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .option-label {
+    font-size: 13px;
+    color: var(--text-main);
+  }
+  .option-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .question-clear-row {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .question-textarea {
+    width: 100%;
+    max-width: 100%;
+    min-height: 52px;
+    resize: vertical;
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-base);
+    background: var(--bg-input);
+    color: var(--text-main);
+  }
+  .question-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* Data sections */
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .section-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin: 0;
+  }
+  .scroll-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 160px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border: 1px solid var(--border-soft);
+    border-radius: 7px;
+    background: var(--bg-subtle);
+  }
+  .scroll-list li {
+    padding: 6px 9px;
+    border-bottom: 1px solid var(--border-soft);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+  .scroll-list li:last-child { border-bottom: none; }
+  .node-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .node-error {
+    width: 100%;
+    font-size: 12px;
+    color: var(--tone-error-text);
+  }
+  .artifact-size {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    flex: 0 0 auto;
+  }
+  .result-pre {
+    margin: 0;
+    padding: 9px 10px;
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 13px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    border: 1px solid var(--border-soft);
+    border-radius: 7px;
+    background: var(--bg-subtle);
+    color: var(--text-main);
+  }
+  .muted-note {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+</style>
+<main>
+  <header class="card-header">
+    <div class="title-group">
+      <strong class="card-title">DSH 任务</strong>
+      <span id="state" class="badge tone-neutral" role="status" aria-live="polite">
+        <span class="badge-dot" aria-hidden="true"></span>
+        <span id="state-text">正在等待接单回执</span>
+      </span>
+    </div>
+    <div class="header-actions">
+      <button id="refresh" type="button" disabled>刷新</button>
+      <button id="cancel-trigger" type="button" class="btn-danger-soft" hidden>取消任务</button>
+      <div id="cancel-confirm" class="cancel-confirm" hidden>
+        <span class="cancel-confirm-label">确认取消？</span>
+        <button id="cancel-yes" type="button" class="btn-danger">确认取消</button>
+        <button id="cancel-no" type="button">返回</button>
+      </div>
+    </div>
+  </header>
+
+  <section id="notice-banner" class="banner tone-warning" role="status" hidden>
+    <p id="notice-text" class="banner-body"></p>
+    <div class="banner-actions">
+      <button id="reconcile-btn" type="button" class="btn-primary" hidden>立即对账</button>
+    </div>
+  </section>
+
+  <section id="error-banner" class="banner tone-error" role="alert" hidden>
+    <p id="error-text" class="banner-body"></p>
+    <div class="banner-actions">
+      <button id="error-retry" type="button" hidden>重试</button>
+      <button id="error-dismiss" type="button" class="btn-ghost">关闭</button>
+    </div>
+  </section>
+
+  <section id="question-panel" class="question-panel" hidden>
+    <div class="question-panel-head">
+      <span class="question-panel-title">DSH 需要补充信息</span>
+      <span class="question-panel-hint">留空即跳过；提交后后台将继续执行</span>
+    </div>
+    <form id="question-form" class="question-form" novalidate>
+      <div id="question-fields" class="question-form"></div>
+      <div class="question-footer">
+        <span class="muted-note">可同时回答所有问题后一次提交</span>
+        <button id="answer-submit" type="submit" class="btn-primary">提交回答</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="meta-row" class="meta-row" hidden>
+    <div class="task-id-group">
+      <code id="task-id" class="mono task-id-code"></code>
+      <button id="copy-id" type="button" class="btn-ghost">复制编号</button>
+    </div>
+    <div id="meta-chips" class="meta-chips" hidden></div>
+  </section>
+
+  <section id="nodes-section" class="section" hidden>
+    <h2 id="nodes-title" class="section-title">协作节点</h2>
+    <ul id="nodes" class="scroll-list"></ul>
+  </section>
+
+  <section id="result-section" class="section" hidden>
+    <h2 class="section-title">输出与结果</h2>
+    <pre id="result" class="result-pre"></pre>
+    <p id="result-truncated" class="muted-note" hidden>输出已截断（仅展示前 4000 字符），可在 DSH 工作台查看完整内容。</p>
+  </section>
+
+  <section id="artifacts-section" class="section" hidden>
+    <h2 id="artifacts-title" class="section-title">产物文件</h2>
+    <ul id="artifacts" class="scroll-list"></ul>
+  </section>
+</main>
+<script>
+  const STATES = {
+    QUEUED: '已排队',
+    PREPARING: '准备中',
+    RUNNING: '执行中',
+    VERIFYING: '验收中',
+    REVIEWING: '审查中',
+    WAITING_INPUT: '等待补充信息',
+    WAITING_APPROVAL: '等待审批',
+    WORKFLOW_PAUSED: '协作已暂停',
+    RECONCILING: '等待对账',
+    CANCELLING: '正在停止',
+    CANCEL_REQUESTED: '正在取消',
+    SUCCEEDED: '已完成',
+    REVIEW_REQUIRED: '待验收',
+    FAILED: '失败',
+    CANCELLED: '已取消',
+    LEGACY: '历史任务',
+    PENDING: '等待执行',
+    READY: '准备就绪',
+    COMPLETED: '已完成',
+    BLOCKED: '受依赖阻塞',
+    SKIPPED: '已跳过',
+  };
+  const TERMINAL_STATES = new Set(['SUCCEEDED', 'REVIEW_REQUIRED', 'FAILED', 'CANCELLED', 'LEGACY']);
+  const CANCELLING_STATES = new Set(['CANCELLING', 'CANCEL_REQUESTED']);
+  const VERIFICATION_LABELS = {
+    not_configured: '未配置验证',
+    passed: '验证已通过',
+    failed: '验证未通过',
+    unknown: '验证未知',
+    skipped: '验证已跳过',
+  };
+  const MAX_CUSTOM_CHARS = 10000;
+  const POLL_INTERVAL = 12000;
+  const RETRY_INTERVAL = 15000;
+  const MAX_POLL_INTERVAL = 60000;
+
+  const $ = id => document.getElementById(id);
+  const pendingRpc = new Map();
+  let nextRpcId = 0;
+  let route = null;
+  let currentTask = null;
+  let pollTimer = null;
+  let pollDelay = POLL_INTERVAL;
+  let retryDelay = RETRY_INTERVAL;
+  let lastObserved = null;
+  let copyTimer = null;
+  let resizeObserver = null;
+  let pollInFlight = false;
+  let pollVersion = 0;
+  let refreshAfterPoll = false;
+  let actionInFlight = null; // null | 'cancel' | 'answer' | 'reconcile'
+  let stateVersion = 0;
+  let initResolved = false;
+  let initInFlight = false;
+  let canCallServerTools = true;
+  let settled = false;
+  let staleRun = false;
+  let closed = false;
+  let cancelConfirmOpen = false;
+  let retryHandler = null;
+  let readError = false;
+
+  // Draft-preserving state for WAITING_INPUT question form
+  let activeQuestionRequestId = null;
+  let activeQuestionSpec = null;
+  let questionFieldRefs = []; // Array<{ question, inputs, textarea, clearBtn }>
+
+  let lastReportedWidth = 0;
+  let lastReportedHeight = 0;
+
+  function post(message) {
+    parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+  }
+
+  function request(method, params, timeoutMs = 15000) {
+    const id = ++nextRpcId;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        pendingRpc.delete(id);
+        reject(new Error('请求超时'));
+      }, timeoutMs);
+      pendingRpc.set(id, {
+        timeout,
+        receive(message) {
+          clearTimeout(timeout);
+          if (message.error) {
+            const msg = typeof message.error?.message === 'string' && message.error.message.trim()
+              ? message.error.message.trim()
+              : '请求失败';
+            reject(new Error(msg));
+          } else {
+            resolve(message.result);
+          }
+        },
+        cancel() {
+          clearTimeout(timeout);
+          reject(new Error('任务卡已关闭'));
+        },
+      });
+      post({ id, method, params });
+    });
+  }
+
+  function stateTone(state) {
+    if (state === 'SUCCEEDED' || state === 'COMPLETED') return 'success';
+    if (state === 'FAILED') return 'error';
+    if (['WAITING_INPUT', 'WAITING_APPROVAL', 'WORKFLOW_PAUSED', 'RECONCILING', 'REVIEW_REQUIRED', 'BLOCKED'].includes(state)) return 'warning';
+    if (['QUEUED', 'PREPARING', 'RUNNING', 'VERIFYING', 'REVIEWING', 'CANCELLING', 'CANCEL_REQUESTED', 'READY'].includes(state)) return 'info';
+    return 'neutral';
+  }
+
+  function setStatus(text, tone = 'neutral') {
+    const badge = $('state');
+    const label = $('state-text');
+    if (label.textContent !== text) label.textContent = text;
+    badge.className = 'badge tone-' + tone;
+  }
+
+  function showErrorBanner(message, onRetry = null, { reading = false } = {}) {
+    readError = reading;
+    retryHandler = typeof onRetry === 'function' ? onRetry : null;
+    if ($('error-text').textContent !== message) $('error-text').textContent = message;
+    $('error-retry').hidden = !retryHandler;
+    $('error-banner').hidden = !message;
+  }
+
+  function clearErrorBanner() {
+    readError = false;
+    retryHandler = null;
+    $('error-text').textContent = '';
+    $('error-retry').hidden = true;
+    $('error-banner').hidden = true;
+  }
+
+  function formatDuration(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return null;
+    if (ms < 1000) return Math.round(ms) + 'ms';
+    const totalSec = ms / 1000;
+    if (totalSec < 60) return totalSec.toFixed(totalSec < 10 ? 1 : 0) + 's';
+    const minutes = Math.floor(totalSec / 60);
+    const seconds = Math.round(totalSec % 60);
+    if (minutes < 60) return seconds > 0 ? minutes + 'm ' + seconds + 's' : minutes + 'm';
+    const hours = Math.floor(minutes / 60);
+    const remMinutes = minutes % 60;
+    return remMinutes > 0 ? hours + 'h ' + remMinutes + 'm' : hours + 'h';
+  }
+
+  function formatCompactCount(n) {
+    if (!Number.isSafeInteger(n) || n < 0) return null;
+    if (n < 1000) return String(n);
+    if (n < 1000000) return (n / 1000).toFixed(n < 10000 ? 1 : 0) + 'k';
+    return (n / 1000000).toFixed(1) + 'M';
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function makeChip(text, tone = '', title = '') {
+    const chip = document.createElement('span');
+    chip.className = tone ? 'chip tone-' + tone : 'chip';
+    chip.textContent = text;
+    if (title) chip.title = title;
+    return chip;
+  }
+
+  function isPlainObject(value) {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  function hasSummaryDetail(task) {
+    if (!isPlainObject(task)) return false;
+    return task.executionCompleted !== undefined
+      || task.verification !== undefined
+      || task.text !== undefined
+      || task.artifacts !== undefined
+      || task.error !== undefined
+      || task.question !== undefined
+      || task.timing !== undefined
+      || task.workflow !== undefined;
+  }
+
+  function extractToolText(result) {
+    if (!result || !Array.isArray(result.content)) return '';
+    const item = result.content.find(entry => entry && entry.type === 'text' && typeof entry.text === 'string');
+    return item ? item.text : '';
+  }
+
+  function extractTaskSnapshot(result) {
+    if (!isPlainObject(result)) return null;
+    const structured = isPlainObject(result.structuredContent) ? result.structuredContent : null;
+    let fromText = null;
+    const text = extractToolText(result);
+    if (text) {
+      try {
+        const parsed = JSON.parse(text);
+        if (isPlainObject(parsed)) fromText = parsed;
+      } catch {}
+    }
+    if (!structured && !fromText) return null;
+    if (structured && fromText) {
+      const merged = { ...fromText };
+      for (const [key, value] of Object.entries(structured)) {
+        if (value !== undefined) merged[key] = value;
+      }
+      return merged;
+    }
+    return structured || fromText;
+  }
+
+  function parseTaskResult(result, fallbackMessage) {
+    if (!isPlainObject(result)) throw new Error(fallbackMessage);
+    if (result.isError) {
+      const detail = extractToolText(result).trim();
+      throw new Error(detail ? detail.slice(0, 300) : fallbackMessage);
+    }
+    const snapshot = extractTaskSnapshot(result);
+    if (!snapshot) throw new Error(fallbackMessage);
+    return snapshot;
+  }
+
+  function isRunMismatchError(error) {
+    const msg = typeof error?.message === 'string' ? error.message : '';
+    return /run-mismatch|新的运行/i.test(msg);
+  }
+
+  function canCancelTask(task) {
+    if (!initResolved || !canCallServerTools || !route || !task || closed || staleRun) return false;
+    if (typeof task.state !== 'string') return false;
+    return !TERMINAL_STATES.has(task.state) && !CANCELLING_STATES.has(task.state);
+  }
+
+  function isOnline() {
+    return navigator.onLine !== false;
+  }
+
+  function syncControls() {
+    const busy = Boolean(actionInFlight);
+    const serverToolsReady = initResolved && canCallServerTools;
+    const readOnlyHost = initResolved && !canCallServerTools;
+
+    const refreshBtn = $('refresh');
+    refreshBtn.hidden = readOnlyHost;
+    refreshBtn.disabled = closed || staleRun || !isOnline() || initInFlight || pollInFlight || busy || (initResolved && !route);
+    refreshBtn.textContent = initInFlight ? '连接中…' : pollInFlight && !busy ? '刷新中…' : '刷新';
+    const actionsDisabled = !serverToolsReady || closed || busy || !isOnline();
+
+    const cancellable = canCancelTask(currentTask);
+    if (!cancellable) cancelConfirmOpen = false;
+
+    const cancelTrigger = $('cancel-trigger');
+    const cancelConfirm = $('cancel-confirm');
+    const cancelYes = $('cancel-yes');
+    const cancelNo = $('cancel-no');
+
+    cancelTrigger.hidden = !cancellable || cancelConfirmOpen;
+    cancelTrigger.disabled = actionsDisabled;
+
+    cancelConfirm.hidden = !cancellable || !cancelConfirmOpen;
+    cancelYes.disabled = actionsDisabled;
+    cancelYes.textContent = actionInFlight === 'cancel' ? '正在取消…' : '确认取消';
+    cancelNo.disabled = closed || busy;
+
+    const reconcileBtn = $('reconcile-btn');
+    if (readOnlyHost) reconcileBtn.hidden = true;
+    reconcileBtn.disabled = actionsDisabled;
+    reconcileBtn.textContent = actionInFlight === 'reconcile' ? '对账中…' : '立即对账';
+
+    const submitBtn = $('answer-submit');
+    submitBtn.hidden = readOnlyHost;
+    submitBtn.disabled = actionsDisabled;
+    submitBtn.textContent = actionInFlight === 'answer' ? '提交中…' : '提交回答';
+
+    const formDisabled = !serverToolsReady || closed || actionInFlight === 'answer';
+    for (const ref of questionFieldRefs) {
+      for (const input of ref.inputs) input.disabled = formDisabled;
+      if (ref.textarea) ref.textarea.disabled = formDisabled;
+      if (ref.clearBtn) ref.clearBtn.disabled = formDisabled;
+    }
+
+    $('error-retry').disabled = closed || !isOnline() || initInFlight || busy || pollInFlight;
+  }
+
+  function clearQuestionForm() {
+    activeQuestionRequestId = null;
+    activeQuestionSpec = null;
+    questionFieldRefs = [];
+    $('question-fields').replaceChildren();
+    $('question-panel').hidden = true;
+  }
+
+  function renderQuestionForm(task) {
+    const qObj = task?.question;
+    const validRequestId = typeof qObj?.requestId === 'string' && qObj.requestId.trim() ? qObj.requestId : '';
+    const questions = Array.isArray(qObj?.questions) ? qObj.questions.filter(q => q && typeof q === 'object' && typeof q.id === 'string' && typeof q.question === 'string') : [];
+    const shouldShow = canCallServerTools && !staleRun && task?.state === 'WAITING_INPUT' && Boolean(validRequestId) && questions.length > 0;
+
+    if (!shouldShow) {
+      clearQuestionForm();
+      return false;
+    }
+
+    // Preserve user draft & focus across background polls when requestId has not changed.
+    if (activeQuestionRequestId === validRequestId) {
+      $('question-panel').hidden = false;
+      return true;
+    }
+
+    if (activeQuestionRequestId && activeQuestionRequestId !== validRequestId && !readError) {
+      clearErrorBanner();
+    }
+    activeQuestionRequestId = validRequestId;
+    activeQuestionSpec = { requestId: validRequestId, questions };
+    questionFieldRefs = [];
+
+    const container = $('question-fields');
+    const fragment = document.createDocumentFragment();
+
+    questions.forEach((q, idx) => {
+      const fieldset = document.createElement('fieldset');
+      fieldset.className = 'question-fieldset';
+
+      const legend = document.createElement('legend');
+      legend.className = 'question-legend';
+
+      if (typeof q.header === 'string' && q.header.trim()) {
+        const tag = document.createElement('span');
+        tag.className = 'question-tag';
+        tag.textContent = q.header.trim();
+        legend.appendChild(tag);
+      }
+
+      const qText = document.createElement('span');
+      qText.textContent = (questions.length > 1 ? (idx + 1) + '. ' : '') + q.question;
+      legend.appendChild(qText);
+
+      const options = Array.isArray(q.options) ? q.options.filter(o => o && typeof o.label === 'string' && o.label) : [];
+      if (options.length > 0) {
+        const mode = document.createElement('span');
+        mode.className = 'question-mode';
+        mode.textContent = q.multiSelect === true ? '（可多选）' : '（单选）';
+        legend.appendChild(mode);
+      }
+      fieldset.appendChild(legend);
+
+      const inputs = [];
+      let clearBtn = null;
+      if (options.length > 0) {
+        const optionsBox = document.createElement('div');
+        optionsBox.className = 'question-options';
+        const inputType = q.multiSelect === true ? 'checkbox' : 'radio';
+        const groupName = 'q_' + idx + '_' + validRequestId;
+
+        for (const opt of options) {
+          const row = document.createElement('label');
+          row.className = 'option-row';
+
+          const input = document.createElement('input');
+          input.type = inputType;
+          input.name = groupName;
+          input.value = opt.label;
+          inputs.push(input);
+
+          const textWrap = document.createElement('span');
+          textWrap.className = 'option-text';
+
+          const lbl = document.createElement('span');
+          lbl.className = 'option-label';
+          lbl.textContent = opt.label;
+          textWrap.appendChild(lbl);
+
+          if (typeof opt.description === 'string' && opt.description.trim()) {
+            const desc = document.createElement('span');
+            desc.className = 'option-desc';
+            desc.textContent = opt.description.trim();
+            textWrap.appendChild(desc);
+          }
+
+          row.appendChild(input);
+          row.appendChild(textWrap);
+          optionsBox.appendChild(row);
+        }
+        fieldset.appendChild(optionsBox);
+
+        if (inputType === 'radio') {
+          const clearRow = document.createElement('div');
+          clearRow.className = 'question-clear-row';
+          clearBtn = document.createElement('button');
+          clearBtn.type = 'button';
+          clearBtn.className = 'btn-ghost';
+          clearBtn.textContent = '清除选择';
+          clearBtn.addEventListener('click', () => {
+            for (const input of inputs) input.checked = false;
+          });
+          clearRow.appendChild(clearBtn);
+          fieldset.appendChild(clearRow);
+        }
+      }
+
+      const textarea = document.createElement('textarea');
+      textarea.className = 'question-textarea';
+      textarea.rows = 2;
+      textarea.maxLength = MAX_CUSTOM_CHARS;
+      textarea.setAttribute('aria-label', q.question + ' 补充回答');
+      textarea.placeholder = options.length > 0
+        ? '补充说明或自定义回答（可选，留空即跳过）'
+        : '输入回答（可选，留空即跳过）';
+      fieldset.appendChild(textarea);
+
+      questionFieldRefs.push({ question: q, inputs, textarea, clearBtn });
+      fragment.appendChild(fieldset);
+    });
+
+    container.replaceChildren(fragment);
+    $('question-panel').hidden = false;
+    return true;
+  }
+
+  function renderMeta(task) {
+    if (!route?.taskId) {
+      $('meta-row').hidden = true;
+      return;
+    }
+    $('meta-row').hidden = false;
+    if ($('task-id').textContent !== route.taskId) {
+      $('task-id').textContent = route.taskId;
+    }
+
+    const chips = [];
+    const verification = task?.verification;
+    if (typeof verification === 'string' && verification && (TERMINAL_STATES.has(task?.state) || verification !== 'unknown')) {
+      const tone = verification === 'passed' ? 'success' : verification === 'failed' ? 'error' : '';
+      chips.push(makeChip(VERIFICATION_LABELS[verification] ?? ('验证 · ' + verification), tone));
+    }
+
+    const timing = task?.timing;
+    if (timing && typeof timing === 'object') {
+      if (Number.isFinite(timing.totalMs) && timing.totalMs >= 0) {
+        const formatted = formatDuration(timing.totalMs);
+        if (formatted) chips.push(makeChip('总耗时 ' + formatted));
+      } else if (Number.isFinite(timing.executionMs) && timing.executionMs >= 0) {
+        const formatted = formatDuration(timing.executionMs);
+        if (formatted) chips.push(makeChip('执行 ' + formatted));
+      }
+    } else if (Number.isFinite(task?.finishedAt) && Number.isFinite(task?.runStartedAt ?? task?.acceptedAt)) {
+      const elapsed = task.finishedAt - (task.runStartedAt ?? task.acceptedAt);
+      const formatted = formatDuration(elapsed);
+      if (formatted) chips.push(makeChip('耗时 ' + formatted));
+    }
+
+    const usage = task?.usage;
+    if (usage && typeof usage === 'object') {
+      const calls = usage.modelCalls;
+      if (Number.isSafeInteger(calls) && calls > 0) {
+        chips.push(makeChip('调用 ' + calls + ' 次'));
+      }
+      const inTok = formatCompactCount(usage.inputTokens);
+      const outTok = formatCompactCount(usage.outputTokens);
+      if (inTok !== null || outTok !== null) {
+        const parts = [];
+        if (inTok !== null) parts.push('入 ' + inTok);
+        if (outTok !== null) parts.push('出 ' + outTok);
+        const suffix = usage.status === 'partial' ? ' (部分)' : '';
+        const title = 'DSH 观测 Token：输入 ' + (usage.inputTokens ?? '未知') + ' / 输出 ' + (usage.outputTokens ?? '未知');
+        chips.push(makeChip('Token ' + parts.join(' / ') + suffix, '', title));
+      }
+    }
+
+    const chipsEl = $('meta-chips');
+    chipsEl.replaceChildren(...chips);
+    chipsEl.hidden = chips.length === 0;
+  }
+
+  function renderNotice(task, hasInteractiveQuestion) {
+    const banner = $('notice-banner');
+    const textEl = $('notice-text');
+    const reconcileBtn = $('reconcile-btn');
+
+    if (staleRun) {
+      banner.className = 'banner tone-info';
+      textEl.textContent = '此任务已有新的运行。可按任务编号在对话中查看新的运行。';
+      reconcileBtn.hidden = true;
+      banner.hidden = false;
+      return;
+    }
+
+    const state = task?.state;
+    if (initResolved && !canCallServerTools && !['WAITING_INPUT', 'WAITING_APPROVAL'].includes(state)) {
+      banner.className = 'banner tone-info';
+      textEl.textContent = '当前宿主仅支持只读回执，无法在卡片内刷新或操作任务；请复制任务编号前往 DSH → Codex → 任务 → 按编号打开。';
+      reconcileBtn.hidden = true;
+      banner.hidden = false;
+      return;
+    }
+
+    reconcileBtn.hidden = !initResolved || !canCallServerTools || state !== 'RECONCILING';
+
+    if (state === 'WAITING_APPROVAL' || state === 'WAITING_INPUT') {
+      let message = state === 'WAITING_APPROVAL'
+        ? '待你审批：请前往 DSH 原生会话中处理审批。可在 DSH → Codex → 任务 → 按编号打开，再进入原生会话。'
+        : hasInteractiveQuestion
+          ? '待你回答：请填写下方表单并提交，原任务随后继续。'
+          : '待你回答：请在本对话回复并请 Codex 转交给 DSH。';
+      if (state === 'WAITING_INPUT' && initResolved && !canCallServerTools) {
+        message += ' 当前卡片仅供查看。也可在 DSH → Codex → 任务 → 按编号打开。';
+      }
+      banner.className = 'banner tone-warning';
+      if (textEl.textContent !== message) textEl.textContent = message;
+      banner.hidden = false;
+      return;
+    }
+    if (state === 'RECONCILING') {
+      banner.className = 'banner tone-warning';
+      textEl.textContent = '任务结果待确认，可点击「立即对账」核实后台状态（不会重派原任务）。';
+      banner.hidden = false;
+      return;
+    }
+    if (state === 'WORKFLOW_PAUSED') {
+      const issue = typeof task?.issue === 'string' ? task.issue : task?.issue?.message;
+      banner.className = 'banner tone-warning';
+      textEl.textContent = '协作任务已暂停，请处理父任务的失败节点或对账。' + (issue ? ' ' + issue : '');
+      banner.hidden = false;
+      return;
+    }
+    if (CANCELLING_STATES.has(state)) {
+      banner.className = 'banner tone-info';
+      textEl.textContent = '已提交取消请求，正在等待 DSH 停止确认…';
+      banner.hidden = false;
+      return;
+    }
+    banner.hidden = true;
+    textEl.textContent = '';
+  }
+
+  function renderNodes(task) {
+    const nodes = Array.isArray(task?.workflow?.nodes) ? task.workflow.nodes : [];
+    const section = $('nodes-section');
+    const list = $('nodes');
+    if (nodes.length === 0) {
+      list.replaceChildren();
+      section.hidden = true;
+      return;
+    }
+    const completedCount = nodes.filter(n => n?.state === 'COMPLETED').length;
+    $('nodes-title').textContent = '协作节点（' + completedCount + '/' + nodes.length + '）';
+
+    const items = nodes.map(node => {
+      const li = document.createElement('li');
+      const main = document.createElement('div');
+      main.className = 'node-main';
+
+      const idEl = document.createElement('code');
+      idEl.className = 'mono';
+      idEl.textContent = String(node?.id ?? '');
+      main.appendChild(idEl);
+
+      const stateKey = String(node?.state ?? '');
+      const stateBadge = document.createElement('span');
+      stateBadge.className = 'badge tone-' + stateTone(stateKey);
+      stateBadge.textContent = STATES[stateKey] ?? stateKey;
+
+      li.appendChild(main);
+      li.appendChild(stateBadge);
+
+      const errText = typeof node?.error === 'string' ? node.error : node?.error?.message;
+      if (errText) {
+        const errEl = document.createElement('div');
+        errEl.className = 'node-error';
+        errEl.textContent = errText;
+        li.appendChild(errEl);
+      }
+      return li;
+    });
+    list.replaceChildren(...items);
+    section.hidden = false;
+  }
+
+  function renderResult(task, hasInteractiveQuestion) {
+    const parts = [];
+    if (typeof task?.text === 'string' && task.text.trim()) parts.push(task.text);
+    const err = typeof task?.error === 'string' ? task.error : task?.error?.message;
+    if (typeof err === 'string' && err.trim()) parts.push(err);
+    const obsErr = typeof task?.observationError === 'string' ? task.observationError : task?.observationError?.message;
+    if (typeof obsErr === 'string' && obsErr.trim()) parts.push('状态观察提示：' + obsErr);
+
+    if (task?.state === 'WAITING_INPUT' && !hasInteractiveQuestion && Array.isArray(task?.question?.questions)) {
+      const qLines = task.question.questions.map(q => q?.question).filter(Boolean).join('\n');
+      if (qLines) parts.push(qLines);
+    }
+
+    const combined = parts.join('\n\n');
+    const section = $('result-section');
+    const pre = $('result');
+    pre.textContent = combined;
+    section.hidden = !combined;
+    $('result-truncated').hidden = !(combined && task?.textTruncated === true);
+  }
+
+  function renderArtifacts(task) {
+    const raw = Array.isArray(task?.artifacts) ? task.artifacts : [];
+    const artifacts = raw.filter(item => item && typeof item.path === 'string' && item.path);
+    const section = $('artifacts-section');
+    const list = $('artifacts');
+    if (artifacts.length === 0) {
+      list.replaceChildren();
+      section.hidden = true;
+      return;
+    }
+    $('artifacts-title').textContent = '产物文件（' + artifacts.length + (task?.artifactsTruncated ? '+' : '') + '）';
+    const items = artifacts.map(item => {
+      const li = document.createElement('li');
+      const pathEl = document.createElement('span');
+      pathEl.className = 'mono';
+      pathEl.textContent = item.path;
+      li.appendChild(pathEl);
+
+      const sizeText = formatBytes(item.bytes);
+      if (sizeText) {
+        const sizeEl = document.createElement('span');
+        sizeEl.className = 'artifact-size';
+        sizeEl.textContent = sizeText;
+        li.appendChild(sizeEl);
+      }
+      return li;
+    });
+    list.replaceChildren(...items);
+    section.hidden = false;
+  }
+
+  function render(task) {
+    currentTask = task;
+    const rawState = typeof task?.state === 'string' ? task.state : '';
+    const baseLabel = STATES[rawState] ?? (rawState || '状态未知');
+    const statusText = rawState === 'REVIEW_REQUIRED' && task?.executionCompleted
+      ? 'DSH 已完成，待验收'
+      : baseLabel;
+    setStatus(statusText, stateTone(rawState));
+
+    renderMeta(task);
+    const hasInteractiveQuestion = renderQuestionForm(task);
+    renderNotice(task, hasInteractiveQuestion);
+    renderNodes(task);
+    renderResult(task, hasInteractiveQuestion);
+    renderArtifacts(task);
+    syncControls();
+  }
+
+  function handleStaleRun() {
+    staleRun = true;
+    settled = true;
+    cancelConfirmOpen = false;
+    clearQuestionForm();
+    renderNotice(currentTask, false);
+    syncControls();
+  }
+
+  function applyTaskSnapshot(task, { fromPoll = false } = {}) {
+    if (!task || typeof task !== 'object' || task.taskId !== route.taskId) {
+      throw new Error('任务编号不符');
+    }
+    if (typeof task.activeRunId === 'string' && task.activeRunId !== route.activeRunId) {
+      handleStaleRun();
+      return 'stale';
+    }
+    const isTerminal = TERMINAL_STATES.has(task.state);
+    const needsSummaryFetch = isTerminal && !fromPoll && !hasSummaryDetail(task) && (!initResolved || canCallServerTools);
+    settled = isTerminal && !needsSummaryFetch;
+    render(task);
+    return needsSummaryFetch ? 'needs-summary' : 'applied';
+  }
+
+  function schedule(delay) {
+    clearTimeout(pollTimer);
+    if (closed || document.hidden || !isOnline() || actionInFlight) return;
+    if (!initResolved || (canCallServerTools && route && !settled && !staleRun)) {
+      pollTimer = setTimeout(() => { void refresh(); }, delay);
+    }
+  }
+
+  function reconnect() {
+    retryDelay = RETRY_INTERVAL;
+    pollDelay = POLL_INTERVAL;
+    lastObserved = null;
+    if (settled && !staleRun && readError && isOnline()) clearErrorBanner();
+    syncControls();
+    schedule(0);
+  }
+
+  function refreshNow() {
+    retryDelay = RETRY_INTERVAL;
+    pollDelay = POLL_INTERVAL;
+    lastObserved = null;
+    void refresh();
+  }
+
+  function readFailed(message) {
+    if (!retryHandler || readError) showErrorBanner(message, refreshNow, { reading: true });
+    const delay = retryDelay;
+    retryDelay = Math.min(retryDelay * 2, MAX_POLL_INTERVAL);
+    return delay;
+  }
+
+  async function refresh() {
+    clearTimeout(pollTimer);
+    if (closed || !isOnline() || actionInFlight) return;
+    if (!initResolved) return connect();
+    if (!canCallServerTools || !route || staleRun) return;
+    if (pollInFlight) {
+      if (pollVersion !== stateVersion) refreshAfterPoll = true;
+      return;
+    }
+    pollInFlight = true;
+    const reqVersion = pollVersion = stateVersion;
+    syncControls();
+    let delay = pollDelay;
+    try {
+      const result = await request('tools/call', {
+        name: 'dsh_task_get',
+        arguments: { taskId: route.taskId },
+      }, 15000);
+      if (closed || !isOnline() || actionInFlight || reqVersion !== stateVersion) return;
+      const task = parseTaskResult(result, '无法读取任务状态');
+      applyTaskSnapshot(task, { fromPoll: true });
+      if (readError) clearErrorBanner();
+      const observed = Number.isSafeInteger(task.revision) ? task.state + ':' + task.revision : JSON.stringify(task);
+      delay = pollDelay = lastObserved === observed ? Math.min(pollDelay * 2, MAX_POLL_INTERVAL) : POLL_INTERVAL;
+      retryDelay = RETRY_INTERVAL;
+      lastObserved = observed;
+    } catch (error) {
+      if (!closed && !actionInFlight && reqVersion === stateVersion) {
+        const msg = error?.message ? '暂时无法读取 DSH 状态：' + error.message : '暂时无法读取 DSH 状态，可点击刷新重试。';
+        delay = readFailed(msg);
+      }
+    } finally {
+      pollInFlight = false;
+      syncControls();
+      if (refreshAfterPoll) {
+        refreshAfterPoll = false;
+        schedule(0);
+      } else if (reqVersion === stateVersion) {
+        schedule(delay);
+      }
+    }
+  }
+
+  async function runAction(kind, toolName, toolArgs, fallbackError) {
+    if (!initResolved || !canCallServerTools || !route || closed || staleRun || actionInFlight || !isOnline()) return false;
+    clearTimeout(pollTimer);
+    clearErrorBanner();
+    actionInFlight = kind;
+    stateVersion += 1;
+    syncControls();
+    const actionRunId = route.activeRunId;
+    const actionRequestId = kind === 'answer' ? (toolArgs?.requestId ?? activeQuestionRequestId) : null;
+    try {
+      const result = await request('tools/call', {
+        name: toolName,
+        arguments: toolArgs,
+      }, 30000);
+      if (closed) return false;
+      const parsed = parseTaskResult(result, fallbackError);
+      stateVersion += 1;
+      if (kind === 'cancel') cancelConfirmOpen = false;
+      if (kind === 'answer') clearQuestionForm();
+      if (parsed.taskId === route.taskId && typeof parsed.state === 'string') {
+        const applied = applyTaskSnapshot(parsed, { fromPoll: false });
+        if (applied === 'needs-summary') return 'needs-refresh';
+        if (applied === 'applied' && settled && readError && isOnline()) clearErrorBanner();
+        return true;
+      }
+      return 'needs-refresh';
+    } catch (error) {
+      if (!closed) {
+        if ((kind === 'cancel' || kind === 'reconcile' || kind === 'answer') && isRunMismatchError(error) && canCallServerTools) {
+          if (kind === 'cancel') cancelConfirmOpen = false;
+          return 'run-mismatch';
+        }
+        const detail = error?.message || fallbackError;
+        showErrorBanner(detail, () => {
+          if (!route || route.activeRunId !== actionRunId) {
+            clearErrorBanner();
+            return;
+          }
+          if (kind === 'answer') {
+            if (activeQuestionRequestId !== actionRequestId) {
+              clearErrorBanner();
+              return;
+            }
+            void submitAnswers();
+          } else if (kind === 'cancel') void confirmCancel();
+          else if (kind === 'reconcile') void triggerReconcile();
+        });
+      }
+      return false;
+    } finally {
+      actionInFlight = null;
+      syncControls();
+    }
+  }
+
+  function finishAction(outcome) {
+    if (closed || !initResolved || !canCallServerTools) return;
+    if (outcome === 'run-mismatch' || outcome === 'needs-refresh') {
+      if (!document.hidden) void refresh();
+      else schedule(0);
+    } else if (outcome === true) {
+      schedule(1500);
+    } else {
+      schedule(POLL_INTERVAL);
+    }
+  }
+
+  async function confirmCancel() {
+    if (!initResolved || !canCallServerTools || !route || closed || staleRun || actionInFlight) return;
+    const outcome = await runAction(
+      'cancel',
+      'dsh_task_cancel',
+      { taskId: route.taskId, runId: route.activeRunId },
+      '取消任务失败'
+    );
+    finishAction(outcome);
+  }
+
+  async function triggerReconcile() {
+    if (!initResolved || !canCallServerTools || !route || closed || staleRun || actionInFlight) return;
+    const outcome = await runAction(
+      'reconcile',
+      'dsh_task_reconcile',
+      { taskId: route.taskId, runId: route.activeRunId, delivery: 'background' },
+      '对账失败'
+    );
+    finishAction(outcome);
+  }
+
+  async function submitAnswers() {
+    if (!initResolved || !canCallServerTools || !route || closed || staleRun || actionInFlight) return;
+    if (!activeQuestionSpec || !activeQuestionSpec.requestId) {
+      showErrorBanner('当前提问已失效，请刷新后重试。', () => { void refresh(); });
+      return;
+    }
+
+    const answers = [];
+    for (const ref of questionFieldRefs) {
+      const q = ref.question;
+      const allowed = new Set((q.options ?? []).map(o => o.label));
+      const selected = [];
+      for (const input of ref.inputs) {
+        if (input.checked && allowed.has(input.value) && !selected.includes(input.value)) {
+          selected.push(input.value);
+        }
+      }
+      if (q.multiSelect !== true && selected.length > 1) {
+        showErrorBanner('单选问题最多只能选择一个选项。');
+        return;
+      }
+      const custom = ref.textarea ? ref.textarea.value : '';
+      if (custom.length > MAX_CUSTOM_CHARS) {
+        showErrorBanner('自由文本回答最多 ' + MAX_CUSTOM_CHARS + ' 字符，请精简后再提交。');
+        return;
+      }
+      answers.push({
+        id: q.id,
+        selected,
+        ...(custom.trim() ? { custom } : {}),
+      });
+    }
+
+    const outcome = await runAction(
+      'answer',
+      'dsh_task_answer',
+      {
+        taskId: route.taskId,
+        runId: route.activeRunId,
+        requestId: activeQuestionSpec.requestId,
+        answers,
+        delivery: 'background',
+      },
+      '提交回答失败'
+    );
+    finishAction(outcome);
+  }
+
+  async function copyTaskId() {
+    if (!route?.taskId) return;
+    const text = route.taskId;
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {}
+    if (!copied) {
+      try {
+        const probe = document.createElement('textarea');
+        probe.value = text;
+        probe.setAttribute('readonly', '');
+        probe.style.position = 'fixed';
+        probe.style.opacity = '0';
+        probe.style.pointerEvents = 'none';
+        probe.style.left = '-9999px';
+        document.body.appendChild(probe);
+        probe.focus();
+        probe.select();
+        copied = Boolean(document.execCommand && document.execCommand('copy'));
+        probe.remove();
+      } catch {}
+    }
+    if (!copied) {
+      try {
+        const range = document.createRange();
+        range.selectNodeContents($('task-id'));
+        const selection = window.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      } catch {}
+    }
+    if (closed) return;
+    clearTimeout(copyTimer);
+    const btn = $('copy-id');
+    btn.textContent = copied ? '已复制' : '请手动复制';
+    copyTimer = setTimeout(() => {
+      btn.textContent = '复制编号';
+    }, copied ? 2000 : 3000);
+  }
+
+  function reportSize() {
+    if (closed) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    const rect = main.getBoundingClientRect();
+    const width = Math.ceil(rect.width);
+    const height = Math.ceil(rect.height);
+    if (width > 0 && height > 0 && (width !== lastReportedWidth || height !== lastReportedHeight)) {
+      lastReportedWidth = width;
+      lastReportedHeight = height;
+      post({ method: 'ui/notifications/size-changed', params: { width, height } });
+    }
+  }
+
+  window.addEventListener('message', event => {
+    if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
+    const message = event.data;
+    if (!message.method) {
+      const entry = pendingRpc.get(message.id);
+      pendingRpc.delete(message.id);
+      if (closed) return;
+      entry?.receive(message);
+      return;
+    }
+    if (message.method === 'ui/resource-teardown') {
+      closed = true;
+      clearTimeout(pollTimer);
+      pollTimer = null;
+      clearTimeout(copyTimer);
+      copyTimer = null;
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
+      for (const [id, entry] of [...pendingRpc.entries()]) {
+        pendingRpc.delete(id);
+        clearTimeout(entry.timeout);
+        entry.cancel();
+      }
+      syncControls();
+      post({ id: message.id, result: {} });
+    } else if (message.method === 'ping') {
+      if (!closed) post({ id: message.id, result: {} });
+    } else if (message.method === 'ui/notifications/tool-result' && !route && !closed) {
+      const result = message.params;
+      const task = result?.isError ? null : extractTaskSnapshot(result);
+      if (!task || typeof task.taskId !== 'string' || typeof task.activeRunId !== 'string') {
+        setStatus('没有可显示的任务回执', 'neutral');
+        return;
+      }
+      route = { taskId: task.taskId, activeRunId: task.activeRunId };
+      applyTaskSnapshot(task, { fromPoll: false });
+      if (initResolved && canCallServerTools && !settled && !staleRun && !document.hidden) {
+        void refresh();
+      }
+    } else if (message.method === 'ui/notifications/tool-cancelled' && !route && !closed) {
+      setStatus('工具调用已取消', 'neutral');
+    }
+  });
+
+  $('refresh').addEventListener('click', refreshNow);
+  $('copy-id').addEventListener('click', () => { void copyTaskId(); });
+  $('cancel-trigger').addEventListener('click', () => {
+    if (!canCancelTask(currentTask) || actionInFlight || closed) return;
+    cancelConfirmOpen = true;
+    syncControls();
+    $('cancel-yes').focus();
+  });
+  $('cancel-no').addEventListener('click', () => {
+    cancelConfirmOpen = false;
+    syncControls();
+    $('cancel-trigger').focus();
+  });
+  $('cancel-yes').addEventListener('click', () => { void confirmCancel(); });
+  $('reconcile-btn').addEventListener('click', () => { void triggerReconcile(); });
+  $('question-form').addEventListener('submit', event => {
+    event.preventDefault();
+    void submitAnswers();
+  });
+  $('error-dismiss').addEventListener('click', clearErrorBanner);
+  $('error-retry').addEventListener('click', () => {
+    const fn = retryHandler;
+    if (fn) fn();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearTimeout(pollTimer);
+    else reconnect();
+  });
+  window.addEventListener('offline', () => {
+    clearTimeout(pollTimer);
+    stateVersion += 1;
+    if (!closed && (!initResolved || (route && canCallServerTools && !settled && !staleRun))) {
+      readFailed('网络连接已断开。恢复后将自动读取最新任务状态。');
+    }
+    syncControls();
+  });
+  window.addEventListener('online', reconnect);
+
+  async function connect() {
+    if (closed || initInFlight || initResolved || !isOnline()) return;
+    initInFlight = true;
+    syncControls();
+    try {
+      const initResult = await request('ui/initialize', {
+        protocolVersion: '2026-01-26',
+        appInfo: { name: 'DSH 任务', version: '1.0.0' },
+        appCapabilities: { availableDisplayModes: ['inline'] },
+      });
+      if (closed) return;
+      initResolved = true;
+      canCallServerTools = Boolean(initResult?.hostCapabilities?.serverTools);
+      retryDelay = RETRY_INTERVAL;
+      if (readError) clearErrorBanner();
+      post({ method: 'ui/notifications/initialized' });
+      const main = document.querySelector('main');
+      if (typeof ResizeObserver === 'function' && main) {
+        resizeObserver = new ResizeObserver(reportSize);
+        resizeObserver.observe(main);
+      }
+      reportSize();
+      if (currentTask) {
+        if (!canCallServerTools) settled = TERMINAL_STATES.has(currentTask.state);
+        render(currentTask);
+      }
+      if (route && canCallServerTools && !settled && !staleRun && !document.hidden) void refresh();
+    } catch {
+      if (!closed) schedule(readFailed('暂时无法连接 Codex 任务卡，将自动重试。'));
+    } finally {
+      initInFlight = false;
+      syncControls();
+    }
+  }
+
+  if (isOnline()) void connect();
+  else readFailed('网络连接已断开。恢复后将自动连接任务卡。');
+  syncControls();
+</script>
+</html>

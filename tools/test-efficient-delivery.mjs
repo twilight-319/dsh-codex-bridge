@@ -19,7 +19,11 @@ async function fixture(t) {
     validateAnswer(){},async cancel(){cancels++},async observe(){return{running:false,pendingInput:[]}},async dispose(){},
   }
   const manager=createTaskManager({store,executor,reviewer:async()=>{reviewCalls++;return{verdict:'approve',usage:{input_tokens:31,cached_input_tokens:20,output_tokens:7}}}})
-  t.after(async()=>{resolve?.({sessionId:'session-efficient',stopReason:'completed',text:'done'});await delay(25);await manager.dispose();await rm(dir,{recursive:true,force:true})})
+  t.after(async () => {
+    resolve?.({ sessionId: 'session-efficient', stopReason: 'completed', text: 'done' })
+    await manager.dispose()
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  })
   return{dir,manager,store,get input(){return input},get calls(){return calls},get cancels(){return cancels},get reviewCalls(){return reviewCalls},complete(result={}){resolve({sessionId:'session-efficient',stopReason:'completed',text:'done',...result})},submit(extra={}){return manager.submit({goal:'only requested output',cwd:dir,idempotencyKey:'one',...extra})}}
 }
 

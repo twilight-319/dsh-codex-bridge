@@ -48,6 +48,7 @@ async function fixture(t) {
   async function client(args = [], env = {}, nodeArgs = []) {
     const childEnv = { ...process.env, HOME: home, USERPROFILE: home, DSH_BRIDGE_TOKEN: '', DSH_BRIDGE_TOKEN_FILE: '' };
     delete childEnv.DSH_BRIDGE_URL;
+    delete childEnv.DSH_BRIDGE_TOOL_PROFILE;
     Object.assign(childEnv, env);
     const child = spawn(process.execPath, [...nodeArgs, serverPath, ...args], {
       env: childEnv,
@@ -94,7 +95,7 @@ async function fixture(t) {
     assert.equal(init.result.protocolVersion, '2025-06-18');
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await request('tools/list', {});
-    assert.deepEqual(list.result.tools.slice(0,3).map((tool) => tool.name), ['dsh_execute', 'dsh_answer', 'dsh_status']);
+    assert.ok(list.result.tools.some(tool=>tool.name==='dsh_status'));
     assert.ok(list.result.tools.some(tool=>tool.name==='dsh_task_submit'));
     return api;
   }
@@ -149,7 +150,7 @@ test('async wait cancellation is observer-only and tool schemas distinguish budg
   const mock=await f.mock('tasks',(req,res)=>{const chunks=[]; // fixture already consumed request, inspect captured body below
     res.setHeader('content-type','application/json');
     setTimeout(()=>res.end(JSON.stringify({ok:true,value:{reason:'wait-expired',task:{taskId:'t',state:'RUNNING'}}})),50);
-  });f.publish(mock.origin);const api=await f.client();
+  });f.publish(mock.origin);const api=await f.client(['--tool-profile','full']);
   const tools=(await api.request('tools/list',{})).result.tools;
   assert.ok(tools.find(t=>t.name==='dsh_task_wait').inputSchema.properties.waitMs);
   assert.ok(tools.find(t=>t.name==='dsh_task_submit').description.includes('异步'));
@@ -165,7 +166,7 @@ test('await uses one HTTP observation, summary/full projection and read-only hin
   const f=await fixture(t)
   const task={taskId:'t',activeRunId:'r',state:'REVIEW_REQUIRED',revision:9,goal:'private context',requestedInput:{large:'x'.repeat(20000)},run:{sessionId:'s',result:{stopReason:'completed',text:'done'},verification:{status:'not_configured'}}}
   const mock=await f.mock('await',(req,res)=>{res.setHeader('content-type','application/json');const body=JSON.parse(mock.requests.at(-1).body);res.end(JSON.stringify({ok:true,value:body.action==='await'?{task,reason:'settled-or-input'}:task}))})
-  f.publish(mock.origin);const api=await f.client()
+  f.publish(mock.origin);const api=await f.client(['--tool-profile','full'])
   const tools=(await api.request('tools/list',{})).result.tools
   assert.equal(tools.find(t=>t.name==='dsh_task_await').annotations.readOnlyHint,true)
   assert.equal(tools.find(t=>t.name==='dsh_task_submit').annotations.readOnlyHint,false)
@@ -208,14 +209,18 @@ test('workflow MCP tools route graph admission and idempotent node repair with c
   const root={taskId:'workflow-test',kind:'workflow',activeRunId:'r',cwd:f.home,state:'WORKFLOW_PAUSED',revision:1,workflow:{phase:'paused',parallelism:2,repairsUsed:0,maxRepairs:1,maxModelCalls:40,maxObservedTokens:null,nodes:[{id:'alpha',state:'FAILED',dependsOn:[],writePaths:['a.txt'],childTaskId:'child-a'}]},run:{deadline:Date.now()+10000,issue:{code:'node-failed',nodeId:'alpha',message:'repair required'},verification:{status:'pending'}}}
   const manager={async orchestrate(input){seen.push(input);return root},async repairNode(input){seen.push(input);return root}}
   const mock=await f.mock('workflow',async(req,res)=>{const value=await dispatchTask(manager,JSON.parse(mock.requests.at(-1).body));res.setHeader('content-type','application/json');res.end(JSON.stringify({ok:true,value}))})
-  f.publish(mock.origin);const api=await f.client()
+  f.publish(mock.origin);const api=await f.client(['--tool-profile','full'])
   const tools=(await api.request('tools/list',{})).result.tools
   assert.ok(tools.find(t=>t.name==='dsh_task_orchestrate').inputSchema.properties.nodes.items.properties.writePaths)
   const nodes=[{id:'alpha',goal:'a',writePaths:['a.txt']}]
   const frame=await api.request('tools/call',{name:'dsh_task_orchestrate',arguments:{goal:'graph',idempotencyKey:'one',nodes,parallelism:2}})
-  const summary=JSON.parse(frame.result.content[0].text)
-  assert.equal(summary.kind,'workflow');assert.equal(summary.workflow.nodes[0].childTaskId,'child-a');assert.equal(summary.issue.nodeId,'alpha');assert.deepEqual(seen[0].nodes,nodes)
-  await api.request('tools/call',{name:'dsh_task_repair_node',arguments:{taskId:'workflow-test',nodeId:'alpha',idempotencyKey:'repair-one'}})
+  const receipt=JSON.parse(frame.result.content[0].text)
+  assert.deepEqual(Object.keys(receipt).sort(),['activeRunId','handoff','state','taskId'])
+  assert.equal(receipt.handoff.delivery,'background')
+  assert.deepEqual(seen[0].nodes,nodes)
+  const repaired=await api.request('tools/call',{name:'dsh_task_repair_node',arguments:{taskId:'workflow-test',nodeId:'alpha',idempotencyKey:'repair-one'}})
+  const summary=JSON.parse(repaired.result.content[0].text)
+  assert.equal(summary.kind,'workflow');assert.equal(summary.workflow.nodes[0].childTaskId,'child-a');assert.equal(summary.issue.nodeId,'alpha')
   assert.equal(seen[1].nodeId,'alpha');assert.equal(seen[1].idempotencyKey,'repair-one')
 })
 
@@ -341,7 +346,7 @@ test('observe keeps HTTP expiries inside one MCP result and preserves full/summa
     const complete=mock.requests.length>=3
     res.setHeader('content-type','application/json');res.end(JSON.stringify({ok:true,value:{reason:complete?'settled-or-input':'wait-expired',task:complete?{...task,state:'REVIEW_REQUIRED',run:{...task.run,result:{stopReason:'completed',text:'done'}}}:task}}))
   })
-  f.publish(mock.origin);const api=await f.client()
+  f.publish(mock.origin);const api=await f.client(['--tool-profile','full'])
   const tools=(await api.request('tools/list',{})).result.tools
   assert.equal(tools.find(t=>t.name==='dsh_task_observe').annotations.readOnlyHint,true)
   assert.ok(tools.find(t=>t.name==='dsh_task_submit').inputSchema.properties.qualityProfile)

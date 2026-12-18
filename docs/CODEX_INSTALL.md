@@ -1,6 +1,6 @@
 # 给其他人安装 Codex 执行桥
 
-此仓库同时提供 DSH 插件和 Codex marketplace，两边各安装一次。双向协作的候选版本为 DSH 桥 2.0.0-rc.6 和 Codex 插件 0.9.0。真机与稳定版发布验收仍待完成。
+两端各安装一次。当前候选为 **DSH 桥 2.0.0-rc.6 / Codex 插件 0.11.0**。Codex 默认以 `delivery=background` 后台交办，支持 MCP Apps 的客户端自动显示任务卡。需要在同一次调用等候结果时传 `delivery=wait`。
 
 ## 前置条件
 
@@ -29,7 +29,7 @@ codex plugin add dsh-bridge@dsh-bridge
 codex plugin list
 ```
 
-安装本轮候选后，预期出现已启用的 `dsh-bridge@dsh-bridge` 0.9.0。需要固定版本时，把 `--ref main` 替换为经过验证的完整 40 位提交 SHA。
+安装本轮候选后，预期出现已启用的 `dsh-bridge@dsh-bridge` 0.11.0。需要固定版本时，把 `--ref main` 替换为经过验证的完整 40 位提交 SHA。
 
 **完全退出并重新打开Codex App**。不要同时保留旧的`dsh-bridge@personal`或手工同名`dsh_bridge` MCP配置，否则可能产生重复工具或来源歧义；确认旧来源后仅移除旧DSH桥，不删除其他marketplace或全局配置。
 
@@ -47,9 +47,11 @@ codex plugin remove dsh-bridge@personal
 
 在新Codex会话输入：
 
-> 请加载 DSH 执行桥技能，只调用 dsh_status 检查连接。确认 dsh_task_submit 和 dsh_task_orchestrate 支持 delivery，确认 dsh_task_observe 存在。此次检查只读取状态。
+> 只调用 dsh_status 检查当前对话实际使用的 MCP。确认 mcp.version=0.11.0、mcp.toolProfile=core、mcp.defaultDelivery=background 和 reachable=true。查看 mcp.taskCardSupported 判断当前客户端是否支持任务卡。
 
-之后默认后台交办，凭回执编号在 DSH 工作台打开。用户要求在 Codex 原对话接结果时，用 `delivery=conversation` 和 `dsh_task_observe`。
+插件列表显示已安装版本。升级前已打开的对话可能仍连接旧进程。通过 `dsh_status` 确认本对话的运行版本，再提交实际任务。
+
+默认 `core` 公开七个核心工具，支持任务卡时额外公开 `dsh_task_panel`。需要在工具列表中看到工作流、维护及兼容接口时，手工启动 MCP 可传 `--tool-profile full` 或设置 `DSH_BRIDGE_TOOL_PROFILE=full`。CLI 优先于环境变量。`delivery=wait` 的窗口耗尽或连接中断后，凭回执编号在 DSH 工作台打开。
 
 宿主应可达，模型/权限应是使用者自己的政策。技能加载成功不等于端点可达，工具出现也不等于DSH已运行；分别核对。
 
@@ -71,7 +73,7 @@ codex plugin list
 - 找不到origin/token：启动同用户DSH并启用桥；不要为了修连接复制作者token。
 - 没有插件命令：更新Codex，或按README手工stdio方式接入MCP并单独安装技能；后者不是本页已验收的一键插件链。
 - GitHub下载失败：检查使用者网络/代理；包不内置代理也不修改系统代理。
-- 任务又在10分钟停止：检查是否仍加载旧技能或调用`dsh_execute`。复杂任务应使用`dsh_task_submit`，不机械传600000；wait短超时不取消后台任务。
+- 任务在约 10 分钟时停止。检查是否仍连接旧 MCP 或调用旧同步工具 `dsh_execute`。用 `dsh_task_submit` 交办持久化任务，`delivery=wait` 的等待到期后任务仍可在后台继续。
 - 授权提示：由使用者决定批准范围；公开包装不设置全局自动批准，也不提升DSH权限。
 
 ## 数据与支持范围

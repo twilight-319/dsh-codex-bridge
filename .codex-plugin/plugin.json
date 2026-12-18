@@ -1,15 +1,15 @@
 {
   "name": "dsh-bridge",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "description": "Delegate local execution to DSH using persistent asynchronous tasks, policy-bounded model tuning and native-session evidence.",
   "author": { "name": "twilight-319" },
   "skills": "./skills/",
   "interface": {
     "displayName": "DSH 执行桥",
     "shortDescription": "Codex 交办，DSH 后台实现",
-    "longDescription": "把实现交给本机 DeepSeek Harness。Codex 按需给一次方案，DSH 负责实现和验证。默认返回任务回执，可在 DSH 工作台查看，也支持在当前对话等待交付。",
+    "longDescription": "把实现交给本机 DeepSeek Harness。默认提供七个核心工具，以 background 后台交办并立即返回编号。支持 MCP Apps 的客户端会自动显示任务卡，其他客户端可凭编号在 DSH 工作台查看。需要在当前调用中等结果时选择 delivery=wait。",
     "category": "Productivity",
     "capabilities": ["Read", "Write"],
-    "defaultPrompt": ["用 dsh_task_submit 交办，简单任务 direct，有关键决定时 planned。独立分工有收益时用 dsh_task_orchestrate。默认后台交办，回报已受理、taskId 和 DSH → Codex → 任务 → 按编号打开，然后结束当前回合。用户明确要求等结果时用 delivery=conversation 和 dsh_task_observe。首次使用或需要选模型时用 dsh_status 核对宿主和政策。"]
+    "defaultPrompt": ["直接调用一次 dsh_task_submit，默认后台交办。支持 MCP Apps 时自动显示任务卡，否则回报任务编号和工作台入口。用户明确要求在对话里等结果时传 delivery=wait。使用核心工具按原编号查询和处理任务。"]
   }
 }
