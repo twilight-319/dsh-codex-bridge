@@ -4,20 +4,46 @@ import vm from 'node:vm'
 import assert from 'node:assert/strict'
 let plugin,mounted,current,hook=0,effects=[],uuid=0,failSubmit=true
 const cells=new Map(),requests=[],timers=new Map()
+const windowEvents = new Map()
 const sample={taskId:'task-current',goal:'修复构建并核对产物',cwd:'D:/project',state:'REVIEW_REQUIRED',revision:7,activeRunId:'run-current',history:[{runId:'run-old',attempt:1,outcome:'error',result:{text:'先前失败'}}],run:{runId:'run-current',attempt:2,sessionId:'session-live',outcome:'completed',hostStopReason:'completed',evidenceHash:'evidence-7',verification:{status:'passed',checks:[{kind:'file',path:'dist/app.js',passed:true}],artifacts:[{path:'dist/app.js',bytes:17,hash:'hash'}]},review:{verdict:'approve',summary:'已核对'},result:{text:'构建产物已生成'}}}
 sample.acceptance=['主体识别清楚'];sample.qualityProfile='visual'
 let task=structuredClone(sample)
+const measurement = (value, known, unknown) => ({value,known,unknown})
+const coverage = {rate:null,passed:0,assessed:0,unknown:1,unknownRepairs:0,excluded:{pending:0,cancelled:0,unverified:0,missing:1}}
+const metrics = {schemaVersion:1,groups:[
+ {projectKey:'project-a',cwd:'D:/project',executionMode:'direct',taskCount:2,firstPass:{...coverage,rate:1,passed:1,assessed:1},finalFailures:measurement(0,1,1),repairRounds:measurement(null,0,2),timing:{executionMs:measurement(1250,1,1)},usage:{dsh:{inputTokens:measurement(0,1,1)}}},
+ {projectKey:'project-a',cwd:'d:/PROJECT',executionMode:'planned',taskCount:1,firstPass:coverage},
+ {projectKey:'project-b',cwd:'D:/other',executionMode:'reviewed',taskCount:1,firstPass:coverage,consultations:{automatic:{count:1,completed:1,failed:0,unknown:0,usage:{inputTokens:measurement(15,1,0)}}}},
+],unattributed:{tasks:{missingProject:1,missingMode:2,legacy:3},consultationCoverage:'partial',consultations:{manual:{count:1,completed:1,failed:0,unknown:0}}}}
+let metricsOffline = false
+let metricsDelay
+function holdNextMetrics() {
+ let finish
+ metricsDelay = new Promise(resolve=>{finish=resolve})
+ return finish
+}
 const React={
  Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children}),
  useState(value){const data=cells.get(current),i=hook++;if(!(i in data))data[i]=value;return [data[i],next=>{data[i]=typeof next==='function'?next(data[i]):next}]},
  useRef(value){const data=cells.get(current),i=hook++;return data[i]||(data[i]={current:value})},useCallback:fn=>fn,
  useEffect(fn,deps){const data=cells.get(current),i=hook++,prev=data[i];if(!prev||!deps||deps.some((d,j)=>d!==prev.deps[j])){data[i]={deps,cleanup:prev?.cleanup};effects.push(()=>{data[i].cleanup?.();data[i].cleanup=fn()})}},
 }
-const sandbox={window:{__ModuleLoader__:{load(def){plugin=def.factory(()=>React)}},confirm:()=>true},document:{createElement:()=>({setAttribute(){},remove(){}}),head:{appendChild(){}}},AbortController,setTimeout,clearTimeout,setInterval:fn=>{const id=timers.size+1;timers.set(id,fn);return id},clearInterval:id=>timers.delete(id),crypto:{randomUUID:()=>`test-key-${++uuid}`},Date,Promise,console,
+const sandbox={window:{__ModuleLoader__:{load(def){plugin=def.factory(()=>React)}},confirm:()=>true,addEventListener:(name,fn)=>windowEvents.set(name,fn),removeEventListener:name=>windowEvents.delete(name)},document:{createElement:()=>({setAttribute(){},remove(){}}),head:{appendChild(){}}},AbortController,setTimeout,clearTimeout,setInterval:fn=>{const id=timers.size+1;timers.set(id,fn);return id},clearInterval:id=>timers.delete(id),crypto:{randomUUID:()=>`test-key-${++uuid}`},Date,Promise,console,
 fetch:async(url,options={})=>{
  const json=(value,status=200)=>({ok:status<400,json:async()=>value})
  if(!options.body)return json({ok:true,projects:[]})
  const body=JSON.parse(options.body);requests.push(body)
+ if(body.action==='metrics'){
+   assert.equal(url,'/api/dsh-codex-bridge.v2.task-workbench')
+   assert.equal(options.credentials,'same-origin')
+   assert.deepEqual(Object.keys(body),['action'])
+   if (metricsDelay) {
+     const delay = metricsDelay
+     metricsDelay = null
+     if (await delay === 503) return json({ok:false,error:'fixture-offline'},503)
+   }
+   return metricsOffline ? json({ok:false,error:'fixture-offline'},503) : json({ok:true,value:metrics})
+ }
  if(body.action==='consult'){
    assert.equal(url,'/api/dsh-codex-bridge.v2.page')
    return json({ok:true,kind:body.kind,value:{answer:'按旧快照验证'},meta:{inputTokens:12,outputTokens:7}})
@@ -98,8 +124,79 @@ assert.ok(JSON.stringify(tree).includes('工作台翻页前也能打开'))
 await lookup('task-missing')
 assert.ok(JSON.stringify(tree).includes('找不到这个任务编号'))
 assert.ok(JSON.stringify(tree).includes('工作台翻页前也能打开'),'a bad lookup must preserve the previously selected task')
+const metricRequests = () => requests.filter(r=>r.action==='metrics').length
+assert.equal(metricRequests(),0,'collapsed metrics are never polled')
+const summaryPanel = walk(tree).find(n=>n.type==='details'&&n.props.onToggle)
+const exposed = {open:true}
+summaryPanel.props.onToggle({target:exposed,currentTarget:exposed})
+summaryPanel.props.onToggle({target:exposed,currentTarget:exposed})
+await flush();tree=view()
+assert.equal(metricRequests(),1,'concurrent reads coalesce')
+const rows = () => walk(tree).filter(n=>n.type==='dt'||n.type==='dd').map(n=>n.children[0])
+assert.ok(rows().includes('0（已知 1，未知 1）'),'an observation of zero remains visible')
+assert.ok(rows().includes('未知（已知 0，未知 2）'))
+assert.ok(rows().includes(`${(1.25).toLocaleString()} 秒（已知 1，未知 1）`))
+assert.ok(rows().includes(`${(1).toLocaleString(undefined,{style:'percent',maximumFractionDigits:1})}（1 / 1，首轮结论未知 1）`))
+assert.ok(walk(tree).some(n=>n.type==='summary'&&n.children[0]==='自动咨询（1 次）'))
+assert.ok(walk(tree).some(n=>n.type==='summary'&&n.children[0]==='手动咨询（1 次）'))
+assert.equal(walk(tree).filter(n=>n.type==='h3'&&/project/i.test(n.children[0])).length,1,'project key groups path aliases')
+const openedPanel = walk(tree).find(n=>n.type==='details'&&n.props.onToggle)
+openedPanel.props.onToggle({target:{open:true},currentTarget:exposed})
+for (const tick of timers.values()) tick()
+await flush();tree=view()
+assert.equal(metricRequests(),1,'nested toggles and task polling must not fetch metrics')
+metricsOffline = true
+button(tree,'刷新统计').props.onClick()
+await flush();tree=view()
+assert.equal(metricRequests(),2)
+assert.ok(JSON.stringify(tree).includes('正在显示上次成功读取的数据'))
+assert.ok(rows().includes('0（已知 1，未知 1）'))
+metricsOffline = false
+windowEvents.get('online')()
+await flush();tree=view()
+assert.equal(metricRequests(),3)
+assert.ok(!JSON.stringify(tree).includes('无法读取协作统计'))
+assert.ok(JSON.stringify(tree).includes('工作台翻页前也能打开'))
+
+const reconnectStart = requests.length
+let finishMetrics = holdNextMetrics()
+button(tree,'刷新统计').props.onClick()
+tree=view()
+assert.equal(button(tree,'刷新统计').props.disabled,true)
+windowEvents.get('online')()
+windowEvents.get('online')()
+assert.equal(metricRequests(),4,'online events must wait for the in-flight read')
+finishMetrics(503)
+await flush();tree=view()
+assert.equal(metricRequests(),5,'online events during a failed read must queue one retry')
+assert.deepEqual(requests.slice(reconnectStart).map(r=>r.action),['metrics','metrics'])
+assert.ok(!JSON.stringify(tree).includes('无法读取协作统计'))
+assert.equal(button(tree,'刷新统计').props.disabled,false)
+assert.ok(rows().includes('0（已知 1，未知 1）'))
+
+finishMetrics = holdNextMetrics()
+button(tree,'刷新统计').props.onClick()
+windowEvents.get('online')()
+exposed.open = false
+openedPanel.props.onToggle({target:exposed,currentTarget:exposed})
+windowEvents.get('online')()
+finishMetrics(503)
+await flush();tree=view()
+assert.equal(metricRequests(),6,'closing metrics drops the queued recovery')
+
+finishMetrics = holdNextMetrics()
+exposed.open = true
+openedPanel.props.onToggle({target:exposed,currentTarget:exposed})
+windowEvents.get('online')()
 button(tree,'返回会话').props.onClick()
 tree=render(root.type)
+for (const cell of cells.get(panel)) cell?.cleanup?.()
+cells.delete(panel)
+assert.ok(!windowEvents.has('online'),'unmount removes the recovery listener')
+finishMetrics(503)
+await flush()
+assert.equal(metricRequests(),7,'unmount drops the queued recovery')
+
 button(tree,'专家咨询').props.onClick()
 const advisor=render(root.type)
 const consultView=()=>render(advisor.type,advisor.props)
@@ -114,4 +211,4 @@ await flush();tree=consultView()
 assert.equal(requests.filter(r=>r.action==='consult').length,1)
 assert.equal(requests.find(r=>r.action==='consult').prompt,'旧规则应该怎么验证？')
 assert.equal(walk(tree).find(n=>n.type.name==='ConsultResult').props.value.answer,'按旧快照验证')
-console.log('PASS: task workbench read-only mount, guarded review, Run history, idempotent uncertain submit, diagnostics and current-question answer.')
+console.log('PASS: task workbench state, idempotent submissions, guarded review, question relay, and per-project metrics with read-only reconnect.')

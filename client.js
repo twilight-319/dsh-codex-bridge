@@ -1409,6 +1409,90 @@ window.__ModuleLoader__.load({
           h('span', { className: 'bwk-row-meta' }, 'DSH · ' + status.label + ' · ' + fmtWhen(record.startedAt))))
     }
 
+    var taskModeLabels = {direct:'直接执行',planned:'按计划执行',reviewed:'执行后审查'}
+    var metricsPhases = {queueMs:'排队',executionMs:'执行',humanWaitingMs:'人工等待',verificationMs:'验证',reviewMs:'审查',totalMs:'端到端',observerMs:'观察',parallelChildMs:'并行子节点'}
+    var dshUsageFields = {modelCalls:'模型调用',callsWithUsage:'有用量记录的调用',inputTokens:'输入 Token',outputTokens:'输出 Token',cacheReadTokens:'缓存读取 Token',cacheWriteTokens:'缓存写入 Token',reasoningTokens:'推理 Token',totalTokens:'总 Token'}
+    var codexUsageFields = {inputTokens:'输入 Token',outputTokens:'输出 Token',cachedInputTokens:'缓存输入 Token',reasoningTokens:'推理 Token'}
+    var consultationLabels = {manual:'手动咨询',automatic:'自动咨询',unknown:'来源未知的咨询'}
+
+    function observedNumber(value) {
+      return Number.isFinite(value) ? value.toLocaleString() : '未知'
+    }
+
+    function observedDuration(ms) {
+      if (!Number.isFinite(ms)) return '未知'
+      if (ms < 1000) return observedNumber(ms) + ' 毫秒'
+      return observedNumber(ms / 1000) + ' 秒'
+    }
+
+    function observedMetric(sample, format) {
+      return (format || observedNumber)(sample?.value) + '（已知 ' + observedNumber(sample?.known) + '，未知 ' + observedNumber(sample?.unknown) + '）'
+    }
+
+    function metricRows(entries) {
+      return h('dl',null,entries.map(function(entry){
+        return h(React.Fragment,{key:entry[0]},h('dt',null,entry[0]),h('dd',null,entry[1]))
+      }))
+    }
+
+    function metricCounters(labels, samples, format) {
+      return metricRows(Object.entries(labels).map(function([name,label]){
+        return [label,observedMetric(samples?.[name],format)]
+      }))
+    }
+
+    function consultationMetrics(sources) {
+      return Object.entries(consultationLabels).map(function([source,label]){
+        var entry = sources?.[source]
+        return h('details',{key:source},h('summary',null,label+'（'+observedNumber(entry?.count)+' 次）'),
+          metricRows([['完成',observedNumber(entry?.completed)],['失败',observedNumber(entry?.failed)],['状态未知',observedNumber(entry?.unknown)]]),
+          metricCounters(codexUsageFields,entry?.usage))
+      })
+    }
+
+    function modeMetrics(mode, group) {
+      var title = mode+' · '+taskModeLabels[mode]
+      if (!group) return h('p',{key:mode,className:'cbt-muted'},title+' · 暂无可归组记录')
+      var first = group.firstPass
+      var rate = Number.isFinite(first.rate) ? first.rate.toLocaleString(undefined,{style:'percent',maximumFractionDigits:1}) : '未知'
+      return h('details',{key:mode},h('summary',null,title+' · '+observedNumber(group.taskCount)+' 项任务 · 一次通过率 '+rate),
+        metricRows([
+          ['一次通过率',rate+'（'+observedNumber(first.passed)+' / '+observedNumber(first.assessed)+'，首轮结论未知 '+observedNumber(first.unknown)+'）'],
+          ['首轮结论未知','运行中 '+observedNumber(first.excluded?.pending)+'，已取消 '+observedNumber(first.excluded?.cancelled)+'，未验收 '+observedNumber(first.excluded?.unverified)+'，记录缺失 '+observedNumber(first.excluded?.missing)],
+          ['修复记录未知',observedNumber(first.unknownRepairs)+' 项首轮已通过的任务'],
+          ['最终失败任务',observedMetric(group.finalFailures)],
+          ['失败轮次',observedMetric(group.failureRounds)],
+          ['实际修复轮数',observedMetric(group.repairRounds)],
+        ]),
+        h('details',null,h('summary',null,'分阶段累计耗时'),metricCounters(metricsPhases,group.timing,observedDuration)),
+        h('details',null,h('summary',null,'DSH 观测用量'),metricCounters(dshUsageFields,group.usage?.dsh)),
+        h('details',null,h('summary',null,'Codex 观测用量与咨询'),
+          h('details',null,h('summary',null,'任务审查'),metricCounters(codexUsageFields,group.usage?.codex?.taskReview)),
+          h('p',{className:'cbt-muted'},'外部规划与协调用量 '+observedNumber(group.usage?.codex?.external)),
+          consultationMetrics(group.consultations)))
+    }
+
+    function workbenchMetrics(data) {
+      var byProject = new Map()
+      data.groups.forEach(function(group){
+        if (!byProject.has(group.projectKey)) byProject.set(group.projectKey,{cwd:group.cwd,modes:new Map()})
+        byProject.get(group.projectKey).modes.set(group.executionMode,group)
+      })
+      var projects = Array.from(byProject).sort(function(a,b){return a[1].cwd.localeCompare(b[1].cwd)})
+      var unattributed = data.unattributed
+      var consultationCoverage = {'recorded-only':'已记录的咨询','partial':'部分咨询记录可读','disabled':'咨询日志已关闭','unavailable':'咨询日志不可用'}
+      return h(React.Fragment,null,
+        h('p',{className:'cbt-muted'},'一次通过需首轮明确验收通过且无修复，分母为首轮有明确验收结论的任务。耗时与用量为各字段实测记录之和，括号内为样本数。'),
+        projects.length ? projects.map(function([key,project]){
+          return h('section',{key:key},h('h3',{className:'cbt-muted'},project.cwd),
+            Object.keys(taskModeLabels).map(function(mode){return modeMetrics(mode,project.modes.get(mode))}))
+        }) : h('p',{className:'cbt-notice'},'暂无可按项目和交办方式汇总的任务。'),
+        h('details',null,h('summary',null,'未归因记录'),
+          metricRows([['项目未知',observedNumber(unattributed.tasks?.missingProject)],['交办方式未知',observedNumber(unattributed.tasks?.missingMode)],['旧版只读任务',observedNumber(unattributed.tasks?.legacy)]]),
+          consultationMetrics(unattributed.consultations)),
+        h('p',{className:'cbt-muted'},'咨询覆盖 · '+(consultationCoverage[unattributed.consultationCoverage]||'未知')))
+    }
+
     function TaskWorkbench(props) {
       var state = useState({tasks:[], nextCursor:null}), listing = state[0], setListing = state[1]
       var detailState = useState(null), task = detailState[0], setTask = detailState[1]
@@ -1416,6 +1500,7 @@ window.__ModuleLoader__.load({
       var diagnosticsState = useState(null), diagnostics = diagnosticsState[0], setDiagnostics = diagnosticsState[1]
       var errorState = useState(''), error = errorState[0], setError = errorState[1]
       var busyState = useState(false), busy = busyState[0], setBusy = busyState[1]
+      var metricsState = useState({data:null,loading:false,error:''}), metrics = metricsState[0], setMetrics = metricsState[1]
       var formState = useState(false), showForm = formState[0], setShowForm = formState[1]
       var draftState = useState({goal:'',cwd:'',plan:'',acceptance:'',seconds:'',executionMode:'direct',qualityProfile:'',verificationProfile:'',provider:'',model:'',reasoningEffort:'',reason:'',taskClass:'',objective:'balanced',autoModel:false,autoEffort:false,autoTimeout:false}), draft = draftState[0], setDraft = draftState[1]
       var filterState = useState(''), filter = filterState[0], setFilter = filterState[1]
@@ -1427,6 +1512,8 @@ window.__ModuleLoader__.load({
       var acceptState = useState(false), accepted = acceptState[0], setAccepted = acceptState[1]
       var selected = React.useRef(''), alive = React.useRef(true), generation = React.useRef(0), submissionKey = React.useRef(''), retryKeys = React.useRef({}), eventCursor = React.useRef(0)
       var lookupGeneration = React.useRef(0)
+      var metricsOpen = React.useRef(false), metricsPending = React.useRef(false)
+      var metricsMounted = React.useRef(true), metricsReconnectQueued = React.useRef(false)
       var labels = {QUEUED:'排队中',RUNNING:'执行中',VERIFYING:'验证中',WAITING_INPUT:'等待回答',WAITING_APPROVAL:'等待原生审批',WORKFLOW_PAUSED:'协作已暂停',CANCEL_REQUESTED:'正在确认停止',RECONCILING:'等待对账',REVIEW_REQUIRED:'待人工核对',SUCCEEDED:'验收通过',FAILED:'失败',CANCELLED:'已取消',LEGACY:'旧版只读记录',PENDING:'等待依赖',PREPARING:'准备隔离工作区',SUBMITTING:'提交中',ADMITTED:'已接纳',COMPLETED:'节点完成',REPAIRING:'修复中'}
       function request(action, input) {
         var controller = new AbortController(), timer = setTimeout(function(){controller.abort()},25000)
@@ -1440,6 +1527,47 @@ window.__ModuleLoader__.load({
           .then(function(result){if(!alive.current||ticket!==generation.current)return;setListing(result[0]);setTask(result[1]);eventCursor.current=result[2].cursor||eventCursor.current;setEvents(function(previous){var seen=new Set(previous.map(function(item){return item.eventId}));return previous.concat(result[2].events.filter(function(item){return !seen.has(item.eventId)}))});setError('')})
           .catch(function(cause){if(alive.current&&ticket===generation.current)setError('连接或读取失败：'+cause.message+'。保留当前记录，刷新不会重新执行任务。')})
       }
+      function loadMetrics() {
+        if (!metricsMounted.current || metricsPending.current) return
+        metricsPending.current = true
+        metricsReconnectQueued.current = false
+        setMetrics(function(previous){return {data:previous.data,loading:true,error:''}})
+        request('metrics').then(function(data){
+          if (data?.schemaVersion !== 1 || !Array.isArray(data.groups) || !data.unattributed) throw new Error('统计接口版本不兼容')
+          if (metricsMounted.current) setMetrics({data:data,loading:false,error:''})
+        }).catch(function(cause){
+          if (metricsMounted.current) setMetrics(function(previous){
+            return {data:previous.data,loading:false,error:'无法读取协作统计：'+cause.message+'。'+(previous.data?'正在显示上次成功读取的数据。':'')}
+          })
+        }).finally(function(){
+          metricsPending.current = false
+          if (metricsOpen.current && metricsReconnectQueued.current) loadMetrics()
+        })
+      }
+      function toggleMetrics(event) {
+        if (event.target !== event.currentTarget) return
+        metricsOpen.current = event.currentTarget.open
+        if (metricsOpen.current) loadMetrics()
+        else metricsReconnectQueued.current = false
+      }
+      function refreshWorkbench() {
+        load()
+        if (metricsOpen.current) loadMetrics()
+      }
+      useEffect(function(){
+        metricsMounted.current = true
+        function recoverMetrics(){
+          if (!metricsOpen.current) return
+          if (metricsPending.current) metricsReconnectQueued.current = true
+          else loadMetrics()
+        }
+        window.addEventListener?.('online',recoverMetrics)
+        return function(){
+          metricsMounted.current = false
+          metricsReconnectQueued.current = false
+          window.removeEventListener?.('online',recoverMetrics)
+        }
+      },[])
       useEffect(function(){alive.current=true;load();var timer=setInterval(load,5000);return function(){alive.current=false;generation.current++;clearInterval(timer)}},[pageCursor])
       useEffect(function(){setAnswers({})},[task&&task.activeRunId,task&&task.run&&task.run.question&&task.run.question.requestId])
       useEffect(function(){setAccepted(false)},[task&&task.revision,task&&task.run&&task.run.evidenceHash])
@@ -1499,7 +1627,7 @@ window.__ModuleLoader__.load({
       var terminalTask = task && ['SUCCEEDED','FAILED','CANCELLED','REVIEW_REQUIRED','LEGACY'].includes(task.state)
       var visible = listing.tasks.filter(function(item){return (item.goal+' '+item.cwd+' '+item.taskId).toLowerCase().includes(filter.toLowerCase())})
       function button(text,fn,disabled,extra){return h('button',Object.assign({type:'button',className:'cbt-button',onClick:fn,disabled:disabled},extra||{}),text)}
-      var modeLabels={direct:'直接执行',planned:'按计划执行',reviewed:'执行后审查'}
+      var modeLabels=taskModeLabels
       function metric(value){return typeof value==='number'&&Number.isFinite(value)?String(value):'未知'}
       function seconds(value){return typeof value==='number'&&Number.isFinite(value)?(value/1000).toFixed(1)+' 秒':'未知'}
       var workflowView=task&&task.kind==='workflow'?h('section',null,h('h3',null,'协作执行'),
@@ -1570,9 +1698,13 @@ window.__ModuleLoader__.load({
         h('label',null,'任务编号',h('input',{type:'text',value:lookupId,maxLength:200,placeholder:'粘贴 Codex 回执里的 taskId',onChange:function(e){lookupGeneration.current++;setLookupId(e.target.value);setLookupStatus('')}})),
         h('button',{type:'submit',className:'cbt-button',disabled:!lookupId.trim()},'按编号打开'),
         lookupStatus?h('p',{role:'status',className:'cbt-muted'},lookupStatus):null)
-      return h('section',{className:'cbt','aria-label':'任务工作台'},h('header',{className:'cbt-toolbar'},button('返回会话',props.onBack,false),h('h1',null,'任务工作台'),button('新建任务',function(){setShowForm(!showForm)},busy,{'aria-expanded':showForm}),button('刷新',load,busy),button('诊断',diagnose,busy),button('导入旧记录',function(){if(window.confirm('将旧台账导入为只读快照，不重跑任务。请先结束活动任务。'))operate('importLegacy',{})},busy)),
+      return h('section',{className:'cbt','aria-label':'任务工作台'},h('header',{className:'cbt-toolbar'},button('返回会话',props.onBack,false),h('h1',null,'任务工作台'),button('新建任务',function(){setShowForm(!showForm)},busy,{'aria-expanded':showForm}),button('刷新',refreshWorkbench,busy),button('诊断',diagnose,busy),button('导入旧记录',function(){if(window.confirm('将旧台账导入为只读快照，不重跑任务。请先结束活动任务。'))operate('importLegacy',{})},busy)),
         error?h('p',{className:'cbt-error',role:'alert'},error):null,
         diagnostics?h('section',{className:'cbt-diagnostics'},h('h2',null,'诊断'),h('p',null,'版本 '+diagnostics.version+' · 宿主 Node '+diagnostics.hostNode+' · 任务库 '+diagnostics.store.status),h('p',null,'真机验收：'+diagnostics.liveAcceptance),h('ul',null,Object.keys(diagnostics.capabilities).map(function(key){return h('li',{key:key},key+'：'+(diagnostics.capabilities[key]?'可用':'不可用 / 未确认'))}))):null,
+        h('details',{className:'cbt-diagnostics',onToggle:toggleMetrics},h('summary',null,'协作统计'),
+          h('div',{className:'cbt-row'},button('刷新统计',loadMetrics,metrics.loading),metrics.loading?h('span',{className:'cbt-status',role:'status'},'正在读取统计…'):null),
+          metrics.error?h('p',{className:'cbt-notice',role:'status'},metrics.error):null,
+          metrics.data?workbenchMetrics(metrics.data):null),
         form,h('div',{className:'cbt-grid'},h('aside',{className:'cbt-list'},lookupForm,h('label',null,'筛选本页任务',h('input',{type:'search',value:filter,onChange:function(e){setFilter(e.target.value)}})),visible.length?visible.map(function(item){return h('button',{key:item.taskId,type:'button',className:'cbt-task'+(selected.current===item.taskId?' selected':''),'aria-pressed':selected.current===item.taskId,onClick:function(){choose(item.taskId)}},h('strong',null,item.goal),h('span',null,labels[item.state]||item.state),h('small',null,item.cwd))}):h('p',null,'本页没有匹配任务'),h('div',{className:'cbt-row'},button('上一页',function(){setPageCursor(Math.max(0,pageCursor-50))},pageCursor===0),button('下一页',function(){setPageCursor(listing.nextCursor)},listing.nextCursor===null))),body))
     }
 

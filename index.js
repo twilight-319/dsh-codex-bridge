@@ -2,7 +2,7 @@ import { tuningConfig } from './lib/task-tuning.js'
 import { taskBudgets } from './lib/task-budget.js'
 import { createTaskBrowserApi, TASK_BROWSER_PATH } from './lib/task-browser-api.js'
 import { collectTaskDiagnostics } from './lib/task-diagnostics.js'
-import { createTaskStore } from './lib/task-store.js'
+import { createTaskStore, readTaskMetricsSnapshot } from './lib/task-store.js'
 import { createTaskManager } from './lib/task-manager.js'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -33,7 +33,8 @@ import { mountBrowserRoute } from './lib/route-host-v2.js'
 import { publishBridgeOrigin } from './lib/publish-origin.js'
 import { buildPrompt, parseAnswer } from './lib/prompts.js'
 import { SCHEMAS, assertResultShape, outputSchema } from './lib/schemas.js'
-import { createAdvisorBudget, MANUAL_ADVISOR_MARKER, nativeAdvisorScope } from './lib/advisor-budget.js'
+import { createAdvisorBudget, MANUAL_ADVISOR_MARKER, nativeAdvisorScope, readConsultationMetrics } from './lib/advisor-budget.js'
+import { summarizeTaskMetrics } from './lib/task-metrics.js'
 
 export const name = 'codex-bridge'
 export const inject = ['tools', 'systemPrompt', 'workingDirectory', 'connection', 'agents']
@@ -69,14 +70,16 @@ const DEFAULTS = {
   taskMaxTimeoutMs: 7200000,
 }
 
-const POLICY = `## Codex advisor (codex_* tools)
+const AUTOMATIC_ADVISOR_POLICY = `## Codex advisor (codex_* tools)
 
 DSH owns implementation and verification. Handle routine work locally. Resolve business preferences with the user.
 Spend one automatic expert consultation only when the answer can change your next action:
 - Set reason=planning with codex_plan before a complex task when dependencies or compatibility affect the sequence.
 - Set reason=decision with codex_decide or codex_ask for a material choice between approaches.
 - Set reason=blocked with codex_decide or codex_ask after repeated failure or contradictory evidence.
-Send a single question, the relevant facts, and only the necessary file paths. Use the returned decision or plan, verify it in the repository, and report what you adopted and what happened. If consultation fails, continue where evidence allows or report the blocker. Keep normal delivery in DSH.
+Send a single question, the relevant facts, and only the necessary file paths. Use the returned decision or plan, verify it in the repository, and report what you adopted and what happened. If consultation fails, continue where evidence allows or report the blocker. Keep normal delivery in DSH.`
+
+const POLICY = `${AUTOMATIC_ADVISOR_POLICY}
 When the latest human message begins with an @codex line, the user has asked for one explicit consultation. Use codex_review only for a user-requested review. For another explicit consult the user can send a new @codex message.`
 
 const ADVISOR_REASON = {
@@ -88,6 +91,25 @@ const PATH_LIST = {
   type: 'array',
   items: { type: 'string' },
   description: 'Workspace-relative files (or directories) whose content the strategist should read.',
+}
+const FILE_RANGES = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', maxLength: 500 },
+      startLine: { type: 'integer', minimum: 1 },
+      endLine: { type: 'integer', minimum: 1 },
+    },
+    required: ['path', 'startLine', 'endLine'],
+    additionalProperties: false,
+  },
+  maxItems: 6,
+  description: 'Read inclusive 1-based line ranges from workspace files. Ranges and paths share the same context budget.',
+}
+const EXPLICIT_DIFF = {
+  type: 'string',
+  description: 'Supply a non-empty diff to use instead of collecting local files or changes.',
 }
 const TEXT_LIST = {
   type: 'array',
@@ -114,6 +136,8 @@ const TASKS = {
           description: 'Facts the strategist cannot see from the repo alone: errors already hit, what you tried, user constraints.',
         },
         paths: PATH_LIST,
+        fileRanges: FILE_RANGES,
+        diff: EXPLICIT_DIFF,
         constraints: TEXT_LIST,
         effort: EFFORT,
         reason: ADVISOR_REASON,
@@ -137,6 +161,8 @@ const TASKS = {
         },
         constraints: TEXT_LIST,
         paths: PATH_LIST,
+        fileRanges: FILE_RANGES,
+        diff: EXPLICIT_DIFF,
         effort: EFFORT,
         reason: ADVISOR_REASON,
       },
@@ -154,19 +180,20 @@ const TASKS = {
         target: {
           type: 'string',
           enum: ['worktree', 'staged', 'files'],
-          description: 'worktree = all uncommitted changes (default); staged = git diff --cached; files = the given paths.',
+          description: 'worktree = all uncommitted changes (default); staged = git diff --cached, with fileRanges allowed only alongside an explicit diff; files = the given paths or ranges.',
         },
         paths: {
           type: 'array',
           items: { type: 'string' },
           description: 'Paths to review when target is "files" (required then); optional scope filter otherwise.',
         },
+        fileRanges: FILE_RANGES,
         focus: {
           type: 'string',
           description: 'What to pay special attention to (e.g. SQL injection, migration safety, API compatibility).',
         },
         context: { type: 'string', description: 'Intent of the change and anything the strategist should know.' },
-        diff: { type: 'string', description: 'Paste a diff directly instead of letting the bridge compute one. Prefer target/paths.' },
+        diff: EXPLICIT_DIFF,
         effort: EFFORT,
       },
       required: [],
@@ -183,6 +210,8 @@ const TASKS = {
         question: { type: 'string', description: 'One focused question.' },
         context: { type: 'string', description: 'Facts the strategist cannot see from the repo alone.' },
         paths: PATH_LIST,
+        fileRanges: FILE_RANGES,
+        diff: EXPLICIT_DIFF,
         effort: EFFORT,
         reason: ADVISOR_REASON,
       },
@@ -323,10 +352,23 @@ function focusedAdvisorInput(input, limits) {
   const list = (value, max, width) => Array.isArray(value)
     ? value.filter(item => typeof item === 'string' && item.trim()).slice(0, max).map(item => item.trim().slice(0, width))
     : undefined
+  let fileRanges
+  if (input.fileRanges !== undefined) {
+    if (!Array.isArray(input.fileRanges) || input.fileRanges.length > 6) throw new Error('fileRanges 必须是最多六项的数组。')
+    fileRanges = input.fileRanges.map(entry => {
+      const path = typeof entry?.path === 'string' ? entry.path.trim() : ''
+      const { startLine, endLine } = entry ?? {}
+      if (!path || path.length > 500 || !Number.isSafeInteger(startLine) || startLine < 1 || !Number.isSafeInteger(endLine) || endLine < startLine) {
+        throw new Error('fileRanges 需要文件路径及从 1 开始的有效闭区间。')
+      }
+      return { path, startLine, endLine }
+    })
+  }
   return {
     task: bounded(input.task, 2000), question: bounded(input.question, 2000),
     context: bounded(input.context, 4000), focus: bounded(input.focus, 2000),
-    paths: list(input.paths, 6, 500), options: list(input.options, 8, 300), constraints: list(input.constraints, 8, 300),
+    paths: list(input.paths, 6 - (fileRanges?.length ?? 0), 500), fileRanges,
+    options: list(input.options, 8, 300), constraints: list(input.constraints, 8, 300),
     target: input.target, diff: bounded(input.diff, limits.maxDiffChars), effort: input.effort,
   }
 }
@@ -354,7 +396,9 @@ export function apply(ctx, config = {}) {
     maxContextChars: resolved.maxContextChars,
     maxDiffChars: Math.min(200_000, Math.max(20_000, resolved.maxContextChars * 1.5)),
   }
-  const reserveAdvisor = createAdvisorBudget(join(homedir(), '.dsh', 'codex-bridge', 'advisor-v1'), { logRuns: resolved.logRuns !== false })
+  const advisorDir = join(homedir(), '.dsh', 'codex-bridge', 'advisor-v1')
+  const logRuns = resolved.logRuns !== false
+  const reserveAdvisor = createAdvisorBudget(advisorDir, { logRuns })
   const agentRegistry = ctx.agents ?? ctx.get?.('agents')
   const canIdentifyTurn = typeof agentRegistry?.turnBoundaryOf === 'function' && typeof agentRegistry?.currentInitiator === 'function'
   let previousBridgeSessions
@@ -399,6 +443,49 @@ export function apply(ctx, config = {}) {
   // first use because the session controller may mount after this plugin.
   let executor = null
   let taskManager = null
+  let taskStore = null
+  const taskDirectory = join(homedir(), '.dsh', 'codex-bridge', 'tasks-v2')
+  const getTaskStore = () => taskStore ??= createTaskStore(taskDirectory)
+  function advisorTaskBinding(sessionId) {
+    try {
+      // The live manager writes the binding before the native prompt. A legacy
+      // or recovered session cannot authorize a new consultation by ownership alone.
+      const candidates = taskStore?.list(task => !task.legacy && task.run?.sessionId === sessionId &&
+        ['RUNNING', 'WAITING_INPUT', 'WAITING_APPROVAL', 'VERIFYING', 'CANCEL_REQUESTED', 'RECONCILING'].includes(task.state))
+      if (candidates?.length !== 1) return undefined
+      const task = candidates[0]
+      const { activeRunId, run, state } = task
+      if (state !== 'RUNNING' || !activeRunId || run.runId !== activeRunId ||
+          run.cancelRequestedAt || run.deadline <= Date.now() || run.dispatchIntent !== true ||
+          typeof run.dispatchRequestId !== 'string' || !run.dispatchRequestId ||
+          !Number.isSafeInteger(run.baseline) || run.baseline < -1) return undefined
+      if (task.parentTaskId) {
+        const parent = taskStore.get(task.parentTaskId)
+        if (parent?.kind !== 'workflow' || parent.state !== 'RUNNING' ||
+            parent.run.cancelRequestedAt || parent.run.deadline <= Date.now()) return undefined
+      }
+      return task
+    } catch (error) {
+      ctx.logger?.warn?.('codex-bridge: could not read task binding for consultation', error)
+      return undefined
+    }
+  }
+
+  function bridgeAdvisorScope(agent, task) {
+    if (!task) return null
+    const { baseline, dispatchRequestId } = task.run
+    const scope = nativeAdvisorScope(agentRegistry, agent, dispatchRequestId)
+    if (!scope || baseline >= scope.turnStartSeq) return null
+    // No other native turn may have run since the idle dispatch cursor.
+    for (let seq = scope.turnStartSeq - 1; seq > baseline; seq--) {
+      const event = agent.session.eventAt(seq)
+      if (!event || event.type === 'turn/start' || event.type === 'turn/end') return null
+    }
+    return scope
+  }
+
+  const canOfferBridgeAdvisor = id => resolved.advisorMode === 'auto' && isInternalSessionId(id) &&
+    Boolean(advisorTaskBinding(id))
   const getExecutor = () => {
     if (executor === null) {
       executor = createExecutor({
@@ -413,7 +500,7 @@ export function apply(ctx, config = {}) {
   }
   const getTaskManager = () => {
     if (!taskManager) taskManager = createTaskManager({
-      store:createTaskStore(join(homedir(),'.dsh','codex-bridge','tasks-v2')),
+      store:getTaskStore(),
       executor:getExecutor(), profiles:resolved.verificationProfiles,
       maxConcurrency:resolved.maxConcurrency,
       taskDefaultTimeoutMs: resolved.taskDefaultTimeoutMs, taskMaxTimeoutMs: resolved.taskMaxTimeoutMs,
@@ -421,9 +508,13 @@ export function apply(ctx, config = {}) {
       verificationService:(()=>{try{return typeof ctx.get==='function' ? ctx.get('bridgeVerification') : ctx.bridgeVerification}catch{return null}})(),
       reviewer: async (task,signal) => {
         const result=await runner.consult({prompt:buildPrompt('review',{context:JSON.stringify({goal:task.goal,acceptance:task.acceptance,before:task.run.before,verification:task.run.verification}).slice(0,120000),diff:task.run.after?.diff ?? ''},{cwd:task.cwd,files:'',diff:task.run.after?.diff ?? ''}),schema:SCHEMAS.review,cwd:task.cwd,signal,kind:'review',sessionKey:'task-review|'+task.taskId,noRetry:true})
-        const parsed=parseAnswer(result.answer)
-        if(!parsed.ok) throw new Error('invalid review')
-        return { ...assertResultShape('review',parsed.value), usage:result.meta?.usage ?? null, elapsedMs:result.meta?.elapsedMs ?? null }
+        const evidence = { usage: result.meta?.usage ?? null, elapsedMs: result.meta?.elapsedMs ?? null }
+        const parsed = parseAnswer(result.answer)
+        if (parsed.ok) {
+          try { return { ...assertResultShape('review', parsed.value), ...evidence } }
+          catch { /* retain observed counters even if the reply is invalid */ }
+        }
+        return { verdict: 'unavailable', ...evidence }
       },
     })
     return taskManager
@@ -433,6 +524,11 @@ export function apply(ctx, config = {}) {
       manager:getTaskManager,
       diagnostics:() => collectTaskDiagnostics({directory:join(homedir(),'.dsh','codex-bridge','tasks-v2'),ctx,version:PLUGIN_VERSION,codexBin:resolveCodexBin(resolved.codexPath)}),
       legacyRecords:() => readSessions({limit:10000,includeArchive:true}),
+      metrics: async ({ signal }) => {
+        const consultations = await readConsultationMetrics(advisorDir, { logRuns, signal })
+        signal.throwIfAborted()
+        return summarizeTaskMetrics(taskStore?.metricsSnapshot() ?? readTaskMetricsSnapshot(taskDirectory), consultations)
+      },
     })
     mountBrowserRoute(ctx,TASK_BROWSER_PATH,['POST'],handler)
     // Preserve the Beta 1 human review route, with the same authenticated implementation.
@@ -539,7 +635,10 @@ export function apply(ctx, config = {}) {
   track(() => {
     void runner.dispose()
     if(taskManager) void taskManager.dispose().catch(error=>ctx.logger?.warn?.(error.message))
-    else void executor?.dispose?.()
+    else {
+      taskStore?.close()
+      void executor?.dispose?.()
+    }
   })
 
   // The bridge page is a normal central panel (sidebar icon + `main` slot); its
@@ -550,6 +649,7 @@ export function apply(ctx, config = {}) {
         ctx,
         runner,
         logger: ctx.logger,
+        advisorDir,
         config: {
           ...resolved,
           pluginVersion: PLUGIN_VERSION,
@@ -606,30 +706,28 @@ export function apply(ctx, config = {}) {
     return process.cwd()
   }
 
-  async function run(kind, args, exec, scope, admission, reason) {
+  async function run(kind, args, exec, scope, admission, reason, task) {
     const automatic = admission.source === 'automatic'
     const timeoutMs = Math.floor(automatic ? Math.min(90_000, resolved.timeoutMs) : resolved.timeoutMs)
     const deadline = AbortSignal.timeout(timeoutMs)
     const signal = exec.signal ? AbortSignal.any([exec.signal, deadline]) : deadline
-    const cwd = await cwdOf({agent:exec.agent,signal})
+    const cwd = task?.cwd ?? await cwdOf({agent:exec.agent,signal})
     signal.throwIfAborted()
-    const files = kind !== 'review' && args.paths?.length
-      ? await gatherFiles(cwd, args.paths, Math.min(limits.maxContextChars, 12_000))
-      : ''
-    let diff = ''
-    if (kind === 'review') {
-      const pasted = typeof args.diff === 'string' ? args.diff.trim() : ''
-      diff = pasted !== '' ? pasted : await gatherDiff(cwd, args.target ?? 'worktree', args.paths ?? [], limits.maxDiffChars)
+    let files = '', diff = args.diff ?? ''
+    if (!diff && kind === 'review') {
+      diff = await gatherDiff(cwd, args.target ?? 'worktree', args.paths, limits.maxDiffChars, args.fileRanges)
       if (diff.startsWith('(no diff')) {
         throw new Error(
           'codex_review found no changes to review. The working tree is clean for this target; pass target "staged"/"files" or a `diff`.',
         )
       }
+    } else if (!diff && (args.paths?.length || args.fileRanges?.length)) {
+      files = await gatherFiles(cwd, args.paths, Math.min(limits.maxContextChars, 12_000), args.fileRanges)
     }
     const prompt = buildPrompt(kind, args, {
       cwd,
       date: new Date().toISOString().slice(0, 10),
-      mode: resolved.sandbox === 'danger-full-access' ? 'full repository access' : 'text only, no shell',
+      mode: !task && resolved.sandbox === 'danger-full-access' ? 'full repository access' : 'text only, no shell',
       files,
       diff,
     })
@@ -644,14 +742,19 @@ export function apply(ctx, config = {}) {
       kind,
       sessionKey: 'advisor|' + scope.turnKey,
       noRetry: true,
+      ...(task ? { textOnly: true } : {}),
     })
+    const meta = pickMeta(result)
     const parsed = parseAnswer(result.answer)
     if (parsed.ok === false) {
-      throw new Error(`codex answered with non-JSON (${parsed.reason}); first 400 chars: ${result.answer.slice(0, 400)}`)
+      throw Object.assign(new Error(`codex answered with non-JSON (${parsed.reason}); first 400 chars: ${result.answer.slice(0, 400)}`), { consultationMeta: meta })
     }
-    const value = assertResultShape(kind, parsed.value)
-    const meta = pickMeta(result)
-    return { ...value, _meta: { ...meta, consultationId: admission.consultationId, source: admission.source, reason, usageKnown: meta.inputTokens !== undefined && meta.outputTokens !== undefined } }
+    try {
+      const value = assertResultShape(kind, parsed.value)
+      return { ...value, _meta: { ...meta, consultationId: admission.consultationId, source: admission.source, reason, usageKnown: meta.inputTokens !== undefined && meta.outputTokens !== undefined } }
+    } catch (error) {
+      throw Object.assign(error, { consultationMeta: meta })
+    }
   }
 
   for (const [kind, task] of Object.entries(TASKS)) {
@@ -667,19 +770,24 @@ export function apply(ctx, config = {}) {
       timeoutMs: resolved.timeoutMs + 30_000,
       async execute(args, exec) {
         const input = args && typeof args === 'object' ? args : {}
-        if (isBridgeAgent(exec.agent?.id)) {
-          throw new Error('此任务由 Codex 发起。请在原 DSH 任务中继续实现或提交待答问题。')
-        }
         const focused = focusedAdvisorInput(input, limits)
         const question = kind === 'plan' ? focused.task : kind === 'review' ? (focused.focus || '核对当前修改') : focused.question
         if (!question) throw new Error('请提供一条明确的咨询问题或目标。')
-        if (kind === 'review' && focused.target === 'files' && !focused.paths?.length) {
+        if (kind === 'review' && focused.target === 'files' && !focused.diff && !focused.paths?.length && !focused.fileRanges?.length) {
           throw new Error('codex_review: target "files" needs at least one path')
+        }
+        if (kind === 'review' && focused.target === 'staged' && !focused.diff && focused.fileRanges?.length) {
+          throw new Error('codex_review: target "staged" requires an explicit diff when fileRanges are supplied. Pass a diff or omit fileRanges to review the Git index.')
         }
         if (focused.effort !== undefined && !['low', 'medium', 'high'].includes(focused.effort)) {
           throw new Error('effort must be one of: low, medium, high')
         }
-        const scope = nativeAdvisorScope(agentRegistry, exec.agent)
+        const id = exec.agent?.id
+        const bridge = isBridgeAgent(id)
+        const task = bridge && kind !== 'review' && resolved.advisorMode === 'auto' && isInternalSessionId(id)
+          ? advisorTaskBinding(id) : undefined
+        const scope = bridge ? bridgeAdvisorScope(exec.agent, task) : nativeAdvisorScope(agentRegistry, exec.agent)
+        if (bridge && !scope) throw new Error('此任务由 Codex 发起。请在原 DSH 任务中继续实现或提交待答问题。')
         if (!scope) throw new Error('无法确认当前 DSH 的用户回合。可以在 Codex 工作台打开「专家咨询」主动提问。')
         const manual = scope.manualSeq !== null
         if (!manual) {
@@ -687,20 +795,21 @@ export function apply(ctx, config = {}) {
             throw new Error(`需要用户明确发起。请让用户在新消息的第一行写 ${MANUAL_ADVISOR_MARKER}，随后写咨询问题。`)
           }
           const reasons = kind === 'plan' ? ['planning'] : ['decision', 'blocked']
-          if (!reasons.includes(input.reason) || !(focused.context || focused.paths?.length)) {
+          if (!reasons.includes(input.reason) || !(focused.context || focused.paths?.length || focused.fileRanges?.length || focused.diff)) {
             throw new Error('自动咨询需要触发原因和相关事实或文件。简单实现可由 DSH 自主完成。')
           }
         }
         exec.signal?.throwIfAborted()
         const reason = manual ? 'user-requested' : input.reason
-        const admission = reserveAdvisor(scope, { kind, reason, question, input: focused })
+        const taskRun = logRuns && task ? { taskId: task.taskId, runId: task.activeRunId } : undefined
+        const admission = reserveAdvisor(scope, { kind, reason, question, input: focused }, taskRun)
         if (admission.replay) return { ...admission.replay, _meta: { ...admission.replay._meta, reused: true } }
         let value
         try {
-          value = await run(kind, focused, exec, scope, admission, reason)
+          value = await run(kind, focused, exec, scope, admission, reason, task)
         } catch (cause) {
           const code = typeof cause?.code === 'string' ? cause.code : 'consult-failed'
-          try { admission.finish('failed', { code }) } catch (error) { ctx.logger?.warn?.('codex-bridge: could not save failed consultation', error) }
+          try { admission.finish('failed', { code, _meta: cause?.consultationMeta }) } catch (error) { ctx.logger?.warn?.('codex-bridge: could not save failed consultation', error) }
           throw new Error(`专家咨询未返回可用建议（${code}）。继续有证据支持的步骤，缺少实现决定时向用户说明阻塞。`, { cause })
         }
         try {
@@ -711,7 +820,10 @@ export function apply(ctx, config = {}) {
         return value
       },
     }
-    track(ctx.tools.register(definition, { when: ({ agent }) => canIdentifyTurn && !isBridgeAgent(agent?.id) }))
+    track(ctx.tools.register(definition, {
+      when: ({ agent }) => canIdentifyTurn &&
+        (!isBridgeAgent(agent?.id) || (kind !== 'review' && canOfferBridgeAdvisor(agent?.id))),
+    }))
   }
 
   // Diagnostics: tells us which host modules are actually live after a hot
@@ -767,8 +879,12 @@ export function apply(ctx, config = {}) {
       ctx.systemPrompt.section({
         name: 'codex-bridge/policy',
         order: 1000,
-        text: ({ agent }) => !canIdentifyTurn || isBridgeAgent(agent?.id) ? '' : resolved.advisorMode === 'auto' ? POLICY
-          : 'DSH owns implementation. Use the Codex advisor only when the latest human message begins with an @codex line.',
+        text: ({ agent }) => {
+          if (!canIdentifyTurn) return ''
+          if (isBridgeAgent(agent?.id)) return canOfferBridgeAdvisor(agent?.id) ? AUTOMATIC_ADVISOR_POLICY : ''
+          return resolved.advisorMode === 'auto' ? POLICY
+            : 'DSH owns implementation. Use the Codex advisor only when the latest human message begins with an @codex line.'
+        },
       }),
     )
   }
