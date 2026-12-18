@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {createTaskStore,digest} from '../lib/task-store.js'
 import {createTaskManager} from '../lib/task-manager.js'
-import {inspectTaskData,collectTaskDiagnostics} from '../lib/task-diagnostics.js'
+import {inspectAdvisorData,inspectTaskData,collectTaskDiagnostics} from '../lib/task-diagnostics.js'
 import {createTaskBrowserApi} from '../lib/task-browser-api.js'
 const delay=()=>new Promise(r=>setTimeout(r,10))
 const root=new URL('..',import.meta.url)
@@ -122,4 +122,25 @@ test('upgrading path normalization preserves older idempotency receipts and reje
   try{assert.equal((await manager.submit({...payload,cwd:alias})).taskId,'old-task')}finally{await rm(alias,{force:true})}
   assert.equal(executions,0)
  }finally{if(manager)await manager.dispose();await rm(dir,{recursive:true,force:true})}
+})
+test('doctor inspects advisor-v1 records read-only including orphan claims',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'bridge-advisor-diag-'))
+ try{
+  const missing=join(dir,'advisor-missing')
+  assert.equal(inspectAdvisorData(missing).status,'missing')
+  assert.ok(!fs.existsSync(missing))
+  const advisorDir=join(dir,'advisor-v1');fs.mkdirSync(advisorDir)
+  await writeFile(join(advisorDir,'a.claim.json'),'{"consultationId":"a"}')
+  await writeFile(join(advisorDir,'a.result.json'),'{"status":"completed"}')
+  await writeFile(join(advisorDir,'b.claim.json'),'{"consultationId":"b"}')
+  const stats=inspectAdvisorData(advisorDir)
+  assert.equal(stats.status,'healthy')
+  assert.equal(stats.claims,2)
+  assert.equal(stats.results,1)
+  assert.equal(stats.orphanClaims,1)
+  assert.ok(stats.totalBytes>0)
+  const report=cmd('bin/doctor.mjs',['--directory',join(dir,'no-tasks'),'--advisor-directory',advisorDir])
+  assert.equal(report.status,0)
+  assert.equal(JSON.parse(report.stdout).advisor.orphanClaims,1)
+ }finally{await rm(dir,{recursive:true,force:true})}
 })

@@ -3,11 +3,12 @@ import {homedir} from 'node:os'
 import {join,resolve} from 'node:path'
 import fs from 'node:fs'
 import http from 'node:http'
-import {inspectTaskData} from '../lib/task-diagnostics.js'
+import {inspectAdvisorData,inspectTaskData} from '../lib/task-diagnostics.js'
 import {resolveEndpoint} from '../lib/endpoint-discovery.js'
 const args=process.argv.slice(2)
 const directory=resolve(args.includes('--directory')?args[args.indexOf('--directory')+1]:join(homedir(),'.dsh','codex-bridge','tasks-v2'))
-const report={externalNode:process.version,platform:process.platform,store:inspectTaskData(directory),liveAcceptance:'not-verified'}
+const advisorDirectory=resolve(args.includes('--advisor-directory')?args[args.indexOf('--advisor-directory')+1]:join(homedir(),'.dsh','codex-bridge','advisor-v1'))
+const report={externalNode:process.version,platform:process.platform,store:inspectTaskData(directory),advisor:inspectAdvisorData(advisorDirectory),liveAcceptance:'not-verified'}
 if(args.includes('--online')){
  try{
   const {origin}=resolveEndpoint(),url=new URL(origin)
